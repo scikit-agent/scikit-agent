@@ -463,3 +463,125 @@ class TestAiOWithAShockTheDecisionCannotSee(unittest.TestCase):
 
         with self.assertRaises(AssertionError):
             self._assert_unbiased(euler(wrong, self.grid), res_a["c"])
+
+
+def _split_shock_bp():
+    """Agent A chooses ``c`` from ``a`` alone; agent B chooses ``d`` after seeing
+    ``eps``, and ``d`` enters A's next arrival state."""
+    blk = block.DBlock(
+        name="two_agents",
+        shocks={"eps": Normal(mu=0.0, sigma=1.0)},
+        dynamics={
+            "c": block.Control(["a"], agent="A"),
+            "d": block.Control(["eps"], agent="B"),
+            "u_a": lambda c: torch.log(c),
+            "u_b": lambda d, eps: -((d - eps) ** 2),
+            "a": lambda a, c, d, R: R * (a - c) + d,
+        },
+        reward={"u_a": "A", "u_b": "B"},
+    )
+    return bellman.BellmanPeriod(blk, "beta", {"beta": 0.9, "R": 1.03})
+
+
+class TestAiOAcrossAgents(unittest.TestCase):
+    """The second Euler factor moves another agent's control with a redrawn shock.
+
+    In the block of :func:`_split_shock_bp`, A does not observe ``eps``, so A's
+    second factor redraws it, and B's ``d`` has to move with it.
+    """
+
+    n = 64
+
+    def setUp(self):
+        torch.manual_seed(TEST_SEED)
+        self.bp = _split_shock_bp()
+        self.df = lambda s, sh, p: {"c": 0.5 * s["a"], "d": sh["eps"]}
+        self.grid = grid.Grid.from_dict(
+            {
+                "a": 2.0 + torch.rand(self.n),
+                "eps_0": torch.randn(self.n),
+                "eps_1": torch.randn(self.n),
+            }
+        )
+
+    def test_the_premise_eps_is_hidden_from_c_and_observed_by_d(self):
+        roles = self.bp.block.shock_roles(self.bp.calibration)
+        self.assertEqual(roles, {"c": {"eps": "hidden"}, "d": {"eps": "observed"}})
+
+    def test_the_second_factor_recomputes_the_other_agents_control(self):
+        euler = EulerEquationLoss(self.bp, agent="A")
+        draws = []
+        redraw = euler._redraw_next_shocks
+
+        def recorded(states_t, shocks):
+            draws.append(redraw(states_t, shocks))
+            return draws[-1]
+
+        euler._redraw_next_shocks = recorded
+        states, shocks = euler._extract_states_and_shocks(self.grid)
+        _, res_b, controls_t, _ = euler._aio_residual_pair(self.df, states, shocks)
+
+        second = draws[0]
+        args = (self.bp, self.df, states, second, self.bp.calibration, "A")
+        # B's rule d = eps, evaluated at the second draw's eps.
+        moved = {"c": controls_t["c"], "d": second["eps_0"]}
+        expected = bellman.estimate_euler_residual(*args, controls_t=moved)
+        stale = bellman.estimate_euler_residual(*args, controls_t=controls_t)
+
+        torch.testing.assert_close(res_b["c"], expected["c"])
+        # Rejection test: keeping d from the first draw changes the residual.
+        self.assertFalse(torch.allclose(stale["c"], expected["c"]))
+
+    def test_a_loss_over_both_agents_refuses_the_split_roles(self):
+        with self.assertRaisesRegex(ValueError, "has roles"):
+            EulerEquationLoss(self.bp)
+
+
+class TestAiORefusesAPartlyObservedShock(unittest.TestCase):
+    """The loss refuses a shock that the decision sees only through a noisy signal."""
+
+    def test_a_shock_behind_a_noisy_signal_raises(self):
+        blk = block.DBlock(
+            name="noisy_signal",
+            shocks={
+                "eps": Normal(mu=0.0, sigma=1.0),
+                "nu": Normal(mu=0.0, sigma=1.0),
+            },
+            dynamics={
+                "s": lambda eps, nu: eps + nu,
+                "c": block.Control(["a", "s"], agent="A"),
+                "u": lambda c: torch.log(c),
+                "a": lambda a, c, eps: torch.exp(eps) * (a - c),
+            },
+            reward={"u": "A"},
+        )
+        bp = bellman.BellmanPeriod(blk, "beta", {"beta": 0.9})
+        self.assertEqual(bp.block.shock_roles(bp.calibration)["c"]["eps"], "mixed")
+
+        with self.assertRaisesRegex(ValueError, "has roles"):
+            EulerEquationLoss(bp)
+
+
+class TestLossAgentChecks(unittest.TestCase):
+    """Both losses refuse, at construction, an agent setup they cannot use."""
+
+    def test_a_bellman_loss_refuses_split_shock_roles(self):
+        with self.assertRaisesRegex(ValueError, "has roles"):
+            BellmanEquationLoss(
+                _split_shock_bp(), value_function=lambda s, sh, p: s["a"]
+            )
+
+    def test_an_euler_loss_refuses_an_agent_that_decides_no_control(self):
+        blk = block.DBlock(
+            name="observer",
+            dynamics={
+                "c": block.Control(["a"], agent="A"),
+                "u_a": lambda c: torch.log(c),
+                "u_c": lambda c: c,
+                "a": lambda a, c: a - c,
+            },
+            reward={"u_a": "A", "u_c": "C"},
+        )
+        bp = bellman.BellmanPeriod(blk, "beta", {"beta": 0.9})
+        with self.assertRaisesRegex(ValueError, "agent 'C' decides none"):
+            EulerEquationLoss(bp, agent="C")

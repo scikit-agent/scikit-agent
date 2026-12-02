@@ -499,7 +499,7 @@ class TestGradPreStateFunction(unittest.TestCase):
         self.assertTrue(torch.allclose(grads["m"]["a"], torch.tensor(R_val), atol=1e-6))
 
     def test_missing_iset_raises(self):
-        """grad_pre_state_function should raise when control has no iset."""
+        """grad_pre_state_function should raise when the control lacks an iset."""
         block = model.DBlock(
             name="no_iset",
             dynamics={
@@ -888,9 +888,9 @@ class TestOnePassPerObjective(unittest.TestCase):
 class TestOnePassPerGradient(unittest.TestCase):
     """The marginal reward and the transition read one pass per control.
 
-    Differentiating the reward and the arrival states with respect to a
-    control asks about ONE forward computation at one point, so both read
-    one block pass. The residuals come out the same either way. These tests
+    One forward computation at one point gives both the reward's and the
+    arrival states' derivatives with respect to a control. A single block pass
+    serves both. The residuals come out the same either way. These tests
     assert the pass count; the residual tests check the numbers. Each control's pre-decision state here is an arrival state, so the
     envelope term doesn't need a pass of its own.
     """
@@ -928,8 +928,8 @@ class TestOnePassPerGradient(unittest.TestCase):
             self.assertEqual(passes["n"], 1 + 2 * n, f"{n} control(s)")
 
     def test_foc_residual_runs_one_pass_per_control(self):
-        # The per-control pass also yields the discount factor, so the FOC
-        # residual runs nothing before the loop over controls.
+        # The per-control pass also yields the discount factor. All of the
+        # FOC residual's work happens in the loop over controls.
         for n, case in ((1, self._single), (2, self._double)):
             bp, df, vf, states, shocks = case()
             with count_calls(bp.block, "transition") as passes:
@@ -1096,3 +1096,34 @@ class TestEulerResidualsBelongToTheirOwners(unittest.TestCase):
 
         for sym in ("c", "d"):
             self.assertTrue(torch.all(residual[sym].abs() > 1e-2), sym)
+
+    def _block_with(self, control, reward):
+        block = model.DBlock(
+            name="one_control",
+            dynamics={
+                "c": control,
+                "uA": lambda c: torch.log(c),
+                "uC": lambda c: c,
+                "a": lambda a, c, R: R * (a - c),
+            },
+            reward=reward,
+        )
+        return bellman.BellmanPeriod(block, "beta", self.calibration)
+
+    def test_an_agent_that_decides_no_control_is_refused(self):
+        bp = self._block_with(model.Control(["a"], agent="A"), {"uA": "A", "uC": "C"})
+        rule = lambda s, sh, p: {"c": 0.5 * s["a"]}  # noqa: E731
+
+        with self.assertRaisesRegex(ValueError, "agent 'C' decides none"):
+            bellman.estimate_euler_residual(
+                bp, rule, {"a": self.states["a"]}, {}, self.calibration, agent="C"
+            )
+
+    def test_an_unattributed_control_among_several_owners_is_refused(self):
+        bp = self._block_with(model.Control(["a"]), {"uA": "A", "uC": "C"})
+        rule = lambda s, sh, p: {"c": 0.5 * s["a"]}  # noqa: E731
+
+        with self.assertRaisesRegex(ValueError, "no agent attribution"):
+            bellman.estimate_euler_residual(
+                bp, rule, {"a": self.states["a"]}, {}, self.calibration, agent="A"
+            )

@@ -167,7 +167,7 @@ class StaticRewardLoss(CustomLoss):
         Decision rules for the controls this loss is not training, held fixed.
     agent : str, optional
         Whose payoff to maximize: the sum of the reward symbols assigned to
-        that agent. Required on a block whose utilities have more than one
+        that agent. Required when the block's utilities have more than one
         owner, since without it the loss maximizes the sum of every agent's
         reward, which is a planner's objective and no player's. Use
         :meth:`skagent.block.Block.deciding_agent` to read it off the control
@@ -192,7 +192,7 @@ class EstimatedDiscountedLifetimeRewardLoss:
         The number of time steps to compute reward for.
     agent : str, optional
         Whose payoff to maximize: the sum of the reward symbols assigned to that
-        agent, discounted over *big_t* periods. Required on a block whose
+        agent, discounted over *big_t* periods. Required when the block's
         utilities have more than one owner, since without it the loss maximizes
         the sum of every agent's reward, which is a planner's objective and no
         player's.
@@ -308,13 +308,17 @@ class _EquationLossBase(ABC):
 
         The input grid supplies the first draw; the all-in-one operator (MMW
         2021, Def. 2.7) multiplies residuals at two independent ones. A residual
-        is an expectation conditional on the decision's information set, so the
-        second draw replaces every ``{sym}_1`` key and the ``{sym}_0`` key of
-        each shock the decision does not observe, and keeps the observed ones.
-        For a deterministic model there is nothing to draw, and the two
-        coincide. The batch comes from the states, or from the grid's shocks
-        when the period has no arrival states; an aggregate shock draws one
-        value, which the whole batch shares.
+        is an expectation conditional on the decision's information set. The
+        second draw replaces every ``{sym}_1`` key and the ``{sym}_0``
+        key of each shock hidden from the decision, and keeps the observed ones.
+        The Bellman residual takes the same rule because the library's value
+        functions read that information set
+        (:meth:`skagent.ann.BlockValueNet.value_function`); a value function of
+        the arrival state alone would need every ``{sym}_0`` redrawn. A
+        deterministic model leaves nothing to draw, and the two coincide. The
+        batch size comes from the states, or from the grid's shocks when the
+        period lacks arrival states; an aggregate shock draws one value, which
+        the whole batch shares.
         """
         template = next(iter({**states_t, **shocks}.values()), None)
         if template is None:
@@ -390,7 +394,11 @@ class BellmanEquationLoss(_EquationLossBase):
     bellman_period : BellmanPeriod
         The model block containing dynamics, rewards, and shocks
     value_function : callable
-        A value function that takes state variables and returns value estimates
+        A value function that takes state variables and returns value
+        estimates. Both factors of the loss share the period-t shocks the
+        decision observes, so the estimate is unbiased only when the value
+        function reads the decision's information set, as
+        :class:`~skagent.ann.BlockValueNet` does.
     agent : str, optional
         Agent identifier for rewards
     foc_weight : float, optional
@@ -583,6 +591,15 @@ class EulerEquationLoss(_EquationLossBase):
         constrained: bool = False,
     ) -> None:
         super().__init__(bellman_period, agent=agent)
+        # The controls whose residuals this loss forms.
+        controls = bellman_period.get_controls()
+        self._own_controls: list[str] = list(
+            _control_owners(bellman_period, controls, agent)
+        )
+        if not self._own_controls:
+            raise ValueError(
+                f"agent {agent!r} decides none of the controls {sorted(controls)}"
+            )
 
         if weight <= 0:
             raise ValueError(f"weight must be > 0, got {weight}")
@@ -618,7 +635,7 @@ class EulerEquationLoss(_EquationLossBase):
     ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
         """Return the lower and upper slacks ``x - lb`` and ``ub - x``.
 
-        Either is ``None`` when the control has no bound on that side. Both
+        Either is ``None`` when the control lacks a bound on that side. Both
         bounds read one pre-decision state, computed once.
         """
         lower_params = self._lower_bound_params.get(control_sym)
@@ -644,26 +661,35 @@ class EulerEquationLoss(_EquationLossBase):
         return slack_lower, slack_upper
 
     def _aio_residual_pair(self, df: Callable, states_t: dict, shocks: dict):
-        """Euler residuals sharing the current control, at two independent
-        next-period shock draws (MMW JME'21 all-in-one operator, Def. 2.7).
+        """Euler residuals at two independent draws of what the decision cannot
+        see (MMW JME'21 all-in-one operator, Def. 2.7).
 
-        The method estimates the squared expected residual by the *product* of
-        two residuals evaluated at independent draws of the next-period shock,
-        which is unbiased: ``E[f_a f_b] = (E[f])**2``. Squaring one
-        residual would instead add ``Var(f) >= 0``, biasing the solution of any
-        stochastic model. For deterministic models the two draws coincide and
-        the product reduces to ``f**2``.
+        The first residual takes the grid's shocks. The second redraws every
+        next-period shock and each period-t shock that the loss's controls do
+        not observe, and keeps the observed ones. Those controls take one value
+        in both factors, and the second draw recomputes any other agent's
+        control that observes a redrawn shock. The product is then unbiased given
+        the decision's information set, ``E[f_a f_b] = (E[f])**2``, where
+        squaring one residual adds ``Var(f) >= 0`` and biases the solution of
+        any stochastic model. For deterministic models the two draws coincide
+        and the product reduces to ``f**2``.
 
         Returns ``(res_a, res_b, controls_t, shocks_t)``.
         """
         # The input grid's draws are the first factor's shocks as given.
         shocks_t, _ = _extract_period_shocks(self.bellman_period, shocks)
-        # Current control: computed once and shared by both factors so the
-        # all-in-one product cancels the cross terms to (E[f])**2.
         controls_t = self.bellman_period.compute_controls(
             df, states_t, shocks=shocks_t, parameters=self.parameters
         )
         shocks_b = self._redraw_next_shocks(states_t, shocks)
+        controls_b = controls_t
+        others = set(controls_t) - set(self._own_controls)
+        if self.unobserved_shocks and others:
+            redrawn_t, _ = _extract_period_shocks(self.bellman_period, shocks_b)
+            recomputed = self.bellman_period.compute_controls(
+                df, states_t, shocks=redrawn_t, parameters=self.parameters
+            )
+            controls_b = controls_t | {sym: recomputed[sym] for sym in others}
         res_a = estimate_euler_residual(
             self.bellman_period,
             df,
@@ -680,7 +706,7 @@ class EulerEquationLoss(_EquationLossBase):
             shocks_b,
             self.parameters,
             self.agent,
-            controls_t=controls_t,
+            controls_t=controls_b,
         )
         return res_a, res_b, controls_t, shocks_t
 
@@ -709,8 +735,9 @@ class EulerEquationLoss(_EquationLossBase):
         The loss computes each residual f with ε₀ for transitions from t to t+1 and
         an independent ε₁ for transitions from t+1 to t+2 (Maliar et al. 2021,
         Definition 2.7). The loss is the product of two such residuals that
-        share ε₀ and draw ε₁ independently, L = f(ε₀, ε₁ᵃ) f(ε₀, ε₁ᵇ), whose
-        expectation is the squared expected residual.
+        share the part of ε₀ the decision observes and draw the rest of ε₀ and
+        all of ε₁ independently. Its expectation is the squared expected
+        residual given the decision's information set.
         """
         states_t, shocks = self._extract_states_and_shocks(input_grid)
 

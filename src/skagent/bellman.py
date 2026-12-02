@@ -62,8 +62,8 @@ class BellmanPeriod(GroundedBlock):
     discount_variable : str or None
         A variable name which represents the discount factor for future value
         streams, resolved out of the post-transition values. Pass ``None`` for a
-        static block, which discounts nothing and has no discount factor
-        to name; :meth:`resolve_discount_factor` then returns ``1.0``.
+        static block, which does not discount;
+        :meth:`resolve_discount_factor` then returns ``1.0``.
     calibration : dict[str, Any]
         Dictionary of calibration parameters for the model.
     rng : numpy.random.Generator, optional
@@ -127,7 +127,7 @@ class BellmanPeriod(GroundedBlock):
         with defaults: ``{}`` for shocks and for decision_rules; instance
         calibration for parameters.
 
-        The caller supplies decision rules per call and the period stores none:
+        The caller supplies decision rules per call, and the period does not keep them:
         a rule is a solution, and which rules the other controls follow is a
         property of the question being asked rather than of the model.
         """
@@ -218,7 +218,7 @@ class BellmanPeriod(GroundedBlock):
         """
         Compute control variable values from a decision function or decision rules.
 
-        This generalises ``decision_function`` to also accept an external callable
+        This generalizes ``decision_function`` to also accept an external callable
         with signature ``df(states, shocks, parameters) -> controls``.
 
         Parameters
@@ -943,7 +943,11 @@ def estimate_bellman_residual(
         on arrival states, or a dict mapping ``agent`` name to such a
         callable for multi-agent models (in which case ``agent`` must be
         specified). Any pre-decision (iset) computation the underlying
-        approximator needs is the callable's responsibility.
+        approximator needs is the callable's responsibility. The all-in-one
+        :class:`~skagent.loss.BellmanEquationLoss` keeps the observed
+        period-t shocks in both of its factors, so it is unbiased only for a
+        value function of the decision's information set, as
+        :class:`~skagent.ann.BlockValueNet` computes.
     df : dict[str, Callable] | Callable
         Decision callable ``df(states_t, shocks_t, parameters) -> controls_t``
         on arrival states, or a dict of decision rules keyed by control
@@ -967,7 +971,7 @@ def estimate_bellman_residual(
     Raises
     ------
     ValueError
-        If the block has no reward variables.
+        If the block lacks reward variables.
     KeyError
         If required shock variables are missing from the shocks dict.
 
@@ -1097,8 +1101,8 @@ def _control_owners(
     """Map each control to the agent whose payoff it maximizes.
 
     The owner comes from :meth:`skagent.block.Block.deciding_agent`; ``None``
-    means the block's rewards have one owner and the control names none, so
-    reading every reward symbol reads that owner's payoff. With *agent* given,
+    means the control is unattributed and the block's rewards have one owner,
+    whose payoff the full set of reward symbols then sums. With *agent* given,
     the map keeps that agent's controls only.
     """
     block = bellman_period.block
