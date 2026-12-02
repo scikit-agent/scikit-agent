@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import math
+from typing import Any
 import numpy as np
+import numpy.typing as npt
 import torch
 import torch.distributions as torch_dist
 from scipy import stats
@@ -18,6 +20,10 @@ class Distribution(ABC):
     Base class for all distributions, providing a common interface
     that works with both scipy and torch backends.
     """
+
+    # The scipy frozen distribution or torch distribution that a subclass
+    # builds for its backend; icdf and log_prob call it.
+    _dist: Any
 
     def __init__(self, backend: str = "scipy", rng: np.random.Generator | None = None):
         """
@@ -379,8 +385,8 @@ class DiscreteDistribution:
 
     def __init__(
         self,
-        points: np.ndarray,
-        weights: np.ndarray,
+        points: npt.ArrayLike,
+        weights: npt.ArrayLike,
         var_names: list[str] | None = None,
         rng: np.random.Generator | None = None,
     ):

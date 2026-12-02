@@ -457,7 +457,7 @@ class TestDistributions(unittest.TestCase):
         class BadDist:
             pass
 
-        bad_dist = BadDist()  # type: ignore
+        bad_dist = BadDist()
 
         def dummy_func(x: float) -> float:
             return x
