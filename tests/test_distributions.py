@@ -202,7 +202,9 @@ class TestDistributions(unittest.TestCase):
 
     def test_lognormal_rejects_impossible_moments(self):
         """A lognormal is positive, so its mean is positive and its std nonnegative."""
-        for mean, std in [(-6, 0), (0, 0), (-6, 1), (1, -0.5)]:
+        nan, inf = np.nan, np.inf
+        cases = [(-6, 0), (0, 0), (-6, 1), (1, -0.5), (nan, 1), (1, nan), (inf, 1)]
+        for mean, std in [*cases, (1, inf)]:
             with self.subTest(mean=mean, std=std):
                 with pytest.raises(ValueError, match="Lognormal"):
                     Lognormal(mean, std)

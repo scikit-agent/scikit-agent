@@ -93,10 +93,10 @@ and this project adheres to
 - `Lognormal.discretize`, and so `MeanOneLogNormal.discretize`, uses
   Gauss-Hermite quadrature on the log. It gave equal weights to evenly spaced
   nodes, which overstated the mean and standard deviation.
-- `Lognormal` raises `ValueError` on a mean at or below zero or a negative
-  standard deviation. Before, `Lognormal(-6, 0)` drew a point mass at -6, and a
-  negative mean with a positive standard deviation drew from the distribution of
-  its absolute value.
+- `Lognormal` raises `ValueError` on a mean at or below zero, a negative
+  standard deviation, or either one infinite or NaN. Before, `Lognormal(-6, 0)`
+  drew a point mass at -6, and a negative mean with a positive standard
+  deviation drew from the distribution of its absolute value.
 - `maliar_training_loop` raises `RuntimeError` when the loss becomes non-finite,
   naming the iteration. It used to carry on: on the next iteration the trainer
   stopped at epoch 0 without changing the weights, and the loop reported the

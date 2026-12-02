@@ -184,13 +184,13 @@ class Lognormal(Distribution):
     ):
         super().__init__(backend, rng)
         # A lognormal variable is positive, so its mean is positive and its
-        # std is at least zero. HARK's Lognormal takes the log-space mu and
-        # sigma, so a negative first argument here is likely HARK's mu.
-        if mean <= 0 or std < 0:
+        # std is at least zero, both finite. HARK's Lognormal takes the
+        # log-space mu and sigma, so a negative first argument is likely HARK's mu.
+        if not (np.isfinite(mean) and np.isfinite(std)) or mean <= 0 or std < 0:
             raise ValueError(
-                f"Lognormal needs mean > 0 and std >= 0, got mean={mean}, "
-                f"std={std}; the arguments are the level mean and std, not "
-                "the log-space mu and sigma"
+                f"Lognormal needs a finite mean > 0 and a finite std >= 0, got "
+                f"mean={mean}, std={std}; the arguments are the level mean and "
+                "std, not the log-space mu and sigma"
             )
         # Convert mean/std parameterization to mu/sigma for lognormal
         self.mean_param = mean
