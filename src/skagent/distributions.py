@@ -199,7 +199,7 @@ class Lognormal(Distribution):
         # Handle degenerate case where std=0 (point mass at mean)
         if std == 0:
             self.is_degenerate = True
-            self.mu = np.log(mean) if mean > 0 else -np.inf
+            self.mu = np.log(mean)
             self.sigma = 0
             self._dist = None  # Will handle in draw() method
         else:

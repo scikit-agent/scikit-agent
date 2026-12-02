@@ -575,7 +575,8 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
 
     # Euler-only training under-identifies the level (residual -> 0 but level is
     # platform-dependent), so this file does not test its level. The value head
-    # recovers the level within 5 percent: see test_maliar_training_loop_u2_analytical.
+    # recovers the level within 5 percent on average: see
+    # test_maliar_training_loop_u2_analytical.
 
     def test_maliar_training_loop_u2_analytical(self):
         """
