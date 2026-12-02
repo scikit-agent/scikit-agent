@@ -1677,7 +1677,7 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
     def test_none_bellman_period_raises(self):
         with self.assertRaises(TypeError):
             maliar.maliar_training_loop(
-                None,
+                None,  # ty: ignore[invalid-argument-type]
                 self.loss_fn,
                 self.states,
                 self.calibration,
@@ -1688,7 +1688,7 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
         with self.assertRaises(TypeError):
             maliar.maliar_training_loop(
                 self.bp,
-                "not_a_function",
+                "not_a_function",  # ty: ignore[invalid-argument-type]
                 self.states,
                 self.calibration,
                 random_seed=TEST_SEED,
@@ -1700,7 +1700,7 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                None,
+                None,  # ty: ignore[invalid-argument-type]
                 random_seed=TEST_SEED,
             )
 
@@ -1710,7 +1710,10 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
             maliar.maliar_training_loop(
                 self.bp,
                 self.loss_fn,
-                {"m": torch.tensor([1.0]), "g": torch.tensor([1.0])},
+                {
+                    "m": torch.tensor([1.0]),
+                    "g": torch.tensor([1.0]),
+                },  # ty: ignore[invalid-argument-type]
                 self.calibration,
                 random_seed=TEST_SEED,
             )
@@ -2011,7 +2014,7 @@ class TestComputeSlack(unittest.TestCase):
         shocks_t = {}
         controls_t = {"c": torch.tensor([1.0])}  # c < m = R*a = 2.08
         _, slack = self.loss_fn._slacks("c", controls_t, states_t, shocks_t)
-        self.assertIsNotNone(slack)
+        assert slack is not None
         self.assertTrue((slack > 0).all())
 
     def test_slack_zero_when_binding(self):
@@ -2021,7 +2024,7 @@ class TestComputeSlack(unittest.TestCase):
         ub = 1.04 * 2.0  # m = R*a
         controls_t = {"c": torch.tensor([ub])}
         _, slack = self.loss_fn._slacks("c", controls_t, states_t, shocks_t)
-        self.assertIsNotNone(slack)
+        assert slack is not None
         self.assertAlmostEqual(slack.item(), 0.0, places=4)
 
     def test_no_upper_bound_returns_none(self):
@@ -2093,7 +2096,7 @@ class TestValidationTypeChecks(unittest.TestCase):
                 lambda df, g: torch.tensor(0.0),
                 states,
                 {"beta": 0.9},
-                max_iterations=1.5,
+                max_iterations=1.5,  # ty: ignore[invalid-argument-type]
             )
 
 
@@ -2146,7 +2149,10 @@ class TestBellmanEquationLossValidation(unittest.TestCase):
         with self.assertRaises(
             TypeError, msg="value_function must be a callable or a dict"
         ):
-            loss.BellmanEquationLoss(bp, value_function="not_callable")
+            loss.BellmanEquationLoss(
+                bp,
+                value_function="not_callable",  # ty: ignore[invalid-argument-type]
+            )
 
     def test_negative_foc_weight_raises(self):
         block = model.DBlock(
