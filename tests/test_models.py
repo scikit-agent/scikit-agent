@@ -337,7 +337,7 @@ class test_iterated_prisoners_dilemma(unittest.TestCase):
                 )
 
     def test_tit_for_tat_runs_in_simulator(self):
-        """The simulator passes each round's updated actions to the next round."""
+        """The simulator carries the updated actions through multiple rounds."""
         sim = Simulator(
             {},
             macid.iterated_prisoners_dilemma_block,
