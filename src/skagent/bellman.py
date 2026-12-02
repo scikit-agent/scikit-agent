@@ -10,11 +10,11 @@ Bellman timing within a period:
 - [pre]      ``m``  pre-decision state (the control's iset)
 - [control]  ``c``  chosen by the decision rule on m
 - [post]            post-transition output: the bag of variables
-                    realized in the period (m, c, u, b, s'),
-                    returned by :meth:`BellmanPeriod.post_function`
+                    the period realizes (m, c, u, b, s'),
+                    which :meth:`BellmanPeriod.post_function` returns
 - [arrival'] ``s'`` next-period arrival state
 
-Reward ``u`` and discount ``b`` are realized between [control] and
+The period realizes reward ``u`` and discount ``b`` between [control] and
 [arrival'].
 
 State-variable naming (long / short / informal):
@@ -22,8 +22,8 @@ State-variable naming (long / short / informal):
 - pre-decision: ``pre_decision_state`` / ``pre_state`` / ``iset``
 
 The Bellman-timing distinction between the post-decision *state* (a
-single timing point) and the post-transition *bag* is conflated in
-``post_function`` for now, and will be split in a future PR.
+single timing point) and the post-transition *bag* collapses
+in ``post_function`` for now; a future PR will split them.
 
 A ``_rule`` is a user-supplied callable on pre-decision variables; a
 ``_function`` is a callable on arrival states. Module-level ``df``
@@ -51,8 +51,8 @@ class BellmanPeriod(GroundedBlock):
     A class representing a period of a Bellman or Dynamic Stochastic Optimization Problem.
 
     A :class:`~skagent.ground.GroundedBlock` (a block read against a
-    calibration) that additionally carries a discount factor, arrival states
-    and decision rules, and provides methods for computing transitions,
+    calibration) with a discount factor, arrival states and decision rules.
+    It provides methods for computing transitions,
     decisions, rewards, and their gradients.
 
     Parameters
@@ -62,14 +62,14 @@ class BellmanPeriod(GroundedBlock):
     discount_variable : str or None
         A variable name which represents the discount factor for future value
         streams, resolved out of the post-transition values. Pass ``None`` for a
-        static block, where nothing is discounted and there is no discount factor
+        static block, which discounts nothing and has no discount factor
         to name; :meth:`resolve_discount_factor` then returns ``1.0``.
     calibration : dict[str, Any]
         Dictionary of calibration parameters for the model.
     rng : numpy.random.Generator, optional
-        Generator for this period's shock draws. Since the shocks are resolved
-        against this period's calibration, it is the period rather than the
-        block that owns their sample path.
+        Generator for this period's shock draws. The period resolves the shocks
+        against its own calibration, so the period, and not the block, holds
+        the generator that draws their sample path.
 
     Attributes
     ----------
@@ -127,8 +127,8 @@ class BellmanPeriod(GroundedBlock):
         with defaults: ``{}`` for shocks and for decision_rules; instance
         calibration for parameters.
 
-        Decision rules are supplied per call rather than held on the period: a
-        rule is a solution, and which rules the other controls are held at is a
+        The caller supplies decision rules per call and the period stores none:
+        a rule is a solution, and which rules the other controls follow is a
         property of the question being asked rather than of the model.
         """
         if decision_rules is None:
@@ -192,8 +192,8 @@ class BellmanPeriod(GroundedBlock):
         information set (``iset``).
 
         If the pre-decision state variables are already in *states* or
-        *shocks*, they are taken from there directly. Otherwise block
-        dynamics are run from arrival states up to the control to
+        *shocks*, the method takes them from there directly. Otherwise it runs
+        the block dynamics from arrival states up to the control to
         produce them.
         """
         iset = self.block.dynamics[control_sym].iset
@@ -269,7 +269,7 @@ class BellmanPeriod(GroundedBlock):
         Compute value-function output at *states*, parallel to
         :meth:`compute_controls`.
 
-        Accepts a single callable, or a dict ``{agent: callable}`` from
+        Accepts one callable, or a dict ``{agent: callable}`` from
         which *agent* selects an entry. The selected callable receives
         arrival states; any pre-decision (iset) computation it needs is
         the callable's responsibility.
@@ -467,8 +467,8 @@ class BellmanPeriod(GroundedBlock):
         """
         Compute gradients of named ex post variables from one block pass.
 
-        Every symbol in *symbols* is read off the same :meth:`post_function`
-        result, so asking for reward and arrival-state gradients together costs
+        The method reads every symbol in *symbols* off the same
+        :meth:`post_function` result, so asking for reward and arrival-state gradients together costs
         one pass over the block dynamics.
 
         Parameters
@@ -487,9 +487,9 @@ class BellmanPeriod(GroundedBlock):
         parameters : dict[str, Any] | None, optional
             Model parameters (defaults to instance calibration).
         decision_rules : dict[str, Callable] | None, optional
-            Decision rules of control variables that will _not_ be given to the function.
+            Decision rules of control variables that the function does not receive.
         create_graph : bool, optional
-            If True, the graph of the derivative is constructed, allowing higher-order
+            If True, build the graph of the derivative, allowing higher-order
             derivatives and end-to-end training through the gradient computation.
 
         Returns
@@ -541,9 +541,9 @@ class BellmanPeriod(GroundedBlock):
         agent : str | None, optional
             If specified, only compute gradients for rewards belonging to this agent.
         decision_rules : dict[str, Callable] | None, optional
-            Decision rules of control variables that will _not_ be given to the function.
+            Decision rules of control variables that the function does not receive.
         create_graph : bool, optional
-            If True, the graph of the derivative is constructed, allowing higher-order
+            If True, build the graph of the derivative, allowing higher-order
             derivatives and end-to-end training through the gradient computation.
 
         Returns
@@ -579,9 +579,9 @@ class BellmanPeriod(GroundedBlock):
         Compute gradients of transition function with respect to specified variables.
 
         This computes ∂s_{t+1}/∂x for each arrival state s_{t+1} and each variable x
-        specified in wrt. This is needed for Euler equations where the gradient of
-        future states with respect to current controls appears (e.g., ∂a_{t+1}/∂c_t = -1
-        for the budget constraint a_{t+1} = m_t - c_t).
+        specified in wrt. Euler equations need it, because the gradient of
+        future states with respect to current controls appears in them (e.g.,
+        ∂a_{t+1}/∂c_t = -1 for the budget constraint a_{t+1} = m_t - c_t).
 
         Parameters
         ----------
@@ -597,9 +597,9 @@ class BellmanPeriod(GroundedBlock):
         parameters : dict[str, Any] | None, optional
             Model parameters (defaults to instance calibration).
         decision_rules : dict[str, Callable] | None, optional
-            Decision rules of control variables that will _not_ be given to the function.
+            Decision rules of control variables that the function does not receive.
         create_graph : bool, optional
-            If True, the graph of the derivative is constructed, allowing higher-order
+            If True, build the graph of the derivative, allowing higher-order
             derivatives and end-to-end training through the gradient computation.
 
         Returns
@@ -634,20 +634,20 @@ class BellmanPeriod(GroundedBlock):
         Compute gradients of pre-decision state variables with respect to arrival states.
 
         This computes ∂m/∂s for each pre-decision state variable m and each arrival
-        state s specified in wrt. This is needed for the envelope condition in dynamic
-        programming, where the marginal value of an arrival state depends on how
-        that state transforms through the dynamics before reaching the control.
+        state s specified in wrt. The envelope condition in dynamic programming
+        needs it, because the marginal value of an arrival state depends on how
+        that state transforms through the dynamics up to the control.
 
         The "pre-decision state" (or "pre-state") is the state that exists immediately
-        before the control decision is made. For example, cash-on-hand m = Ra + y is
-        the pre-state before consumption c is chosen.
+        before the control decision. Cash-on-hand m = Ra + y is the pre-state
+        before the model chooses consumption c.
 
         By the envelope theorem:
             V'(s) = u'(c) * ∂m/∂s
 
         where m is the pre-decision state variable that the control depends on.
 
-        For example, in a consumption-saving model with m = a*R + y:
+        In a consumption-saving model with m = a*R + y:
             ∂m/∂a = R (the return on assets)
 
         Parameters
@@ -665,7 +665,7 @@ class BellmanPeriod(GroundedBlock):
             Name of the control variable whose info-set we want gradients for.
             If None, uses the first control found in the block.
         create_graph : bool, optional
-            If True, the graph of the derivative is constructed, allowing higher-order
+            If True, build the graph of the derivative, allowing higher-order
             derivatives and end-to-end training through the gradient computation.
 
         Returns
@@ -724,7 +724,7 @@ class BellmanPeriod(GroundedBlock):
         Expects the post-transition output returned by
         :meth:`post_function`.
 
-        Returns ``1.0`` when the period names no discount variable, which is the
+        Returns ``1.0`` when ``discount_variable`` is ``None``, which is the
         static case: there is no future value stream to discount.
         """
         dv = self.discount_variable
@@ -766,7 +766,7 @@ def _extract_period_shocks(
     Notes
     -----
     For deterministic models with no shocks, ``shock_syms`` is empty,
-    no keys are required in *shocks*, and both returned dicts are empty.
+    *shocks* can be empty, and both dicts the function returns are empty.
     """
     shock_syms = list(bellman_period.get_shocks())
     for sym in shock_syms:
@@ -787,9 +787,9 @@ def _ensure_grad(
 ) -> tuple[torch.Tensor, dict[str, Any]]:
     """Ensure the control tensor for *sym* has ``requires_grad=True``.
 
-    If the tensor already tracks gradients it is returned as-is.  Otherwise it
-    is detached and re-attached so that ``torch.autograd.grad`` can
-    differentiate through it.
+    If the tensor already tracks gradients the function returns it as-is.
+    Otherwise it detaches the tensor and re-attaches it so that
+    ``torch.autograd.grad`` can differentiate through it.
 
     Returns the (possibly new) tensor and an updated copy of *controls*.
     """
@@ -849,7 +849,7 @@ def estimate_discounted_lifetime_reward(
         returns the decisions given states, shocks, and parameters.
     states_0 : dict[str, Any]
         Initial states as a dictionary mapping symbols to values.
-        Both scalar and vector values are supported.
+        The function accepts both scalar and vector values.
     big_t : int
         Number of time steps to simulate forward.
     shocks_by_t : dict[str, Any] | None, optional
@@ -859,7 +859,7 @@ def estimate_discounted_lifetime_reward(
     parameters : dict[str, Any] | None, optional
         Calibration parameters (defaults to the period's calibration).
     agent : str | None, optional
-        Name of reference agent for rewards. If None, all rewards are summed.
+        Name of reference agent for rewards. If None, the function sums all rewards.
 
     Returns
     -------
@@ -882,8 +882,9 @@ def estimate_discounted_lifetime_reward(
             dr, states_t, shocks=shocks_t, parameters=parameters
         )
 
-        # One block pass per period: the ex post values carry the period's
-        # rewards, its discount factor and the next arrival states alike.
+        # The block runs once per period, and the ex post values it returns
+        # include the period's rewards, its discount factor and the next
+        # arrival states.
         post = bellman_period.post_function(
             states_t, controls_t, shocks=shocks_t, parameters=parameters, agent=agent
         )
@@ -928,8 +929,9 @@ def estimate_bellman_residual(
 
         f = V(s) - [u(s,c,\\varepsilon) + \\beta V(s')]
 
-    where :math:`s' = f(s,c,\\varepsilon)` and :math:`V(s')` is evaluated at a
-    specific future shock realization :math:`\\varepsilon'`.
+    where :math:`s' = f(s,c,\\varepsilon)` and the function evaluates
+    :math:`V(s')` at a specific future shock realization
+    :math:`\\varepsilon'`.
 
     Parameters
     ----------
@@ -965,13 +967,13 @@ def estimate_bellman_residual(
     Raises
     ------
     ValueError
-        If no reward variables are found in the block.
+        If the block has no reward variables.
     KeyError
         If required shock variables are missing from the shocks dict.
 
     Notes
     -----
-    Multi-control: this function returns a single residual tensor, evaluated
+    Multi-control: this function returns one residual tensor, evaluated
     against the sum of the reward variables ``agent`` owns.
     For multi-control models it complements
     :func:`estimate_euler_residual` (which returns one residual per
@@ -992,8 +994,8 @@ def estimate_bellman_residual(
         df, states_t, shocks=shocks_t, parameters=parameters
     )
 
-    # One block pass: the ex post values carry the immediate reward, the
-    # discount factor and the next-period arrival state alike.
+    # The block runs once, and the ex post values it returns include the
+    # immediate reward, the discount factor and the next-period arrival state.
     post = bellman_period.post_function(
         states_t, controls_t, shocks=shocks_t, parameters=parameters
     )
@@ -1089,6 +1091,27 @@ def _chain_rule_return_factor(
     return total
 
 
+def _control_owners(
+    bellman_period: BellmanPeriod, control_syms: Any, agent: str | None
+) -> dict[str, str | None]:
+    """Map each control to the agent whose payoff it maximizes.
+
+    The owner comes from :meth:`skagent.block.Block.deciding_agent`; ``None``
+    means the block's rewards have one owner and the control names none, so
+    reading every reward symbol reads that owner's payoff. With *agent* given,
+    the map keeps that agent's controls only.
+    """
+    block = bellman_period.block
+    sole_owner = set(block.reward.values())
+    owners = {}
+    for sym in control_syms:
+        owner = block.deciding_agent(sym)
+        decider = owner if owner is not None else next(iter(sole_owner), None)
+        if agent is None or decider == agent:
+            owners[sym] = owner
+    return owners
+
+
 def _euler_residual_single_control(
     bellman_period: BellmanPeriod,
     discount_factor: Any,
@@ -1102,7 +1125,7 @@ def _euler_residual_single_control(
     shocks_t_plus_1: dict[str, Any],
     parameters: dict[str, Any] | None,
 ) -> torch.Tensor:
-    """Compute the Euler residual for a single control variable.
+    """Compute the Euler residual for one control variable.
 
     This is the inner workhorse called once per control by
     ``estimate_euler_residual``.  Factored out to support multi-control models.
@@ -1191,7 +1214,7 @@ def estimate_euler_residual(
 
     At optimality :math:`f_j = 0` for every control :math:`j`.
 
-    The discount factor :math:`\beta` is obtained from the model via
+    The function obtains the discount factor :math:`\beta` from the model via
     ``bellman_period.discount_variable``.
 
     Following Maliar et al. (2021, JME) Definition 2.7, this function uses two
@@ -1200,8 +1223,8 @@ def estimate_euler_residual(
     Parameters
     ----------
     bellman_period : BellmanPeriod
-        The Bellman period with transitions, rewards, etc.  The discount factor
-        is extracted from the post-transition variables via
+        The Bellman period with transitions, rewards, etc.  The function extracts
+        the discount factor from the post-transition variables via
         ``bellman_period.discount_variable``.
     df : dict[str, Callable] | Callable
         Decision function or dict of decision rules.
@@ -1215,9 +1238,9 @@ def estimate_euler_residual(
         Agent identifier for rewards.
     controls_t : dict[str, Any] | None, optional
         Pre-computed period-t controls. When provided, the function skips its
-        internal ``compute_controls`` call for period t.  This is used by
-        ``EulerEquationLoss`` to share the same control tensors between the
-        residual computation and the constraint slack computation.
+        internal ``compute_controls`` call for period t.  ``EulerEquationLoss``
+        uses this to share the same control tensors between the residual
+        computation and the constraint slack computation.
 
     Returns
     -------
@@ -1226,15 +1249,13 @@ def estimate_euler_residual(
     """
     shocks_t, shocks_t_plus_1 = _extract_period_shocks(bellman_period, shocks)
 
-    reward_syms = bellman_period.get_reward_syms(agent)
-
     # Period-t controls and transition
     if controls_t is None:
         controls_t = bellman_period.compute_controls(
             df, states_t, shocks=shocks_t, parameters=parameters
         )
-    # One block pass: the ex post values carry the next-period arrival states
-    # and the discount factor alike.
+    # The block runs once, and the ex post values it returns include the
+    # next-period arrival states and the discount factor.
     post = bellman_period.post_function(
         states_t, controls_t, shocks=shocks_t, parameters=parameters
     )
@@ -1245,20 +1266,24 @@ def estimate_euler_residual(
         df, states_t_plus_1, shocks=shocks_t_plus_1, parameters=parameters
     )
 
-    control_syms = list(controls_t)
-    if len(control_syms) == 0:
-        raise ValueError("No control variables found in decision function")
+    owners = _control_owners(bellman_period, controls_t, agent)
+    if len(owners) == 0:
+        raise ValueError(
+            "No control variables found in decision function"
+            if agent is None
+            else f"agent {agent!r} decides none of the controls {sorted(controls_t)}"
+        )
 
     discount_factor = bellman_period.resolve_discount_factor(post)
 
-    # Compute Euler residual for each control
+    # Each control's residual differentiates its own deciding agent's payoff
     residuals = {}
-    for control_sym in control_syms:
+    for control_sym, owner in owners.items():
         residuals[control_sym] = _euler_residual_single_control(
             bellman_period,
             discount_factor,
             control_sym,
-            reward_syms,
+            bellman_period.get_reward_syms(owner),
             states_t,
             controls_t,
             states_t_plus_1,
@@ -1309,7 +1334,7 @@ def estimate_bellman_foc_residual(
     bellman_period : BellmanPeriod
         The Bellman period.
     vf : dict[str, Callable] | Callable
-        Value function on arrival states; either a single callable or a
+        Value function on arrival states; either one callable or a
         per-agent dict. See :func:`estimate_bellman_residual` for the
         full contract.
     df : dict[str, Callable] | Callable

@@ -6,7 +6,7 @@ import skagent.block as model
 import torch
 import unittest
 
-# Deterministic test seed - change this single value to modify all seeding
+# Deterministic test seed; changing it reseeds every test in this file
 TEST_SEED = 10077693
 
 # Device selection (but no global state modification at import time)
@@ -291,7 +291,7 @@ class TestGradRewardFunction(unittest.TestCase):
         )
 
         # For u = log(c), du/dc = 1/c; du/da = 0 because u is structurally
-        # independent of a once the control is held fixed
+        # independent of a, given the control
         expected_grad_c = 1.0 / c
 
         self.assertIn("u", gradients)
@@ -359,7 +359,7 @@ class TestGradRewardFunction(unittest.TestCase):
             states_t, controls_t, wrt, shocks=shocks_t, parameters=parameters
         )
 
-        # For u = log(c + theta + eps), du/dc = 1/(c + theta + eps), du/dtheta = 1/(c + theta + eps)
+        # For u = log(c + theta + eps), du/dc = du/dtheta = 1/(c + theta + eps)
         eps = 1e-8
         expected_grad = 1.0 / (c + theta + eps)
 
@@ -734,13 +734,13 @@ class TestEnsureGrad(unittest.TestCase):
             bellman._ensure_grad({"c": 0.5}, "c")
 
     def test_already_has_grad(self):
-        """Tensor with requires_grad should be returned unchanged."""
+        """A tensor that already requires grad comes back unchanged."""
         c = torch.tensor(0.5, requires_grad=True)
         result, controls = bellman._ensure_grad({"c": c}, "c")
         self.assertIs(result, c)
 
     def test_adds_grad(self):
-        """Tensor without requires_grad should be detached and reattached."""
+        """A tensor that does not require grad comes back requiring it."""
         c = torch.tensor(0.5, requires_grad=False)
         result, controls = bellman._ensure_grad({"c": c}, "c")
         self.assertTrue(result.requires_grad)
@@ -848,9 +848,9 @@ class TestOnePassPerObjective(unittest.TestCase):
     """An objective evaluation runs the block dynamics once.
 
     The reward symbols, the discount variable and the next-period arrival
-    states are all entries of a single ex post result, so reading them costs
-    one pass over the dynamics rather than one pass each. The answers come out
-    the same either way, so the pass count is what has to be asserted.
+    states are all entries of one ex post result, so reading them costs one
+    pass over the dynamics rather than one pass each. The answers come out the
+    same either way. These tests assert the pass count.
     """
 
     def test_lifetime_reward_runs_one_pass_per_period(self):
@@ -890,9 +890,8 @@ class TestOnePassPerGradient(unittest.TestCase):
 
     Differentiating the reward and the arrival states with respect to a
     control asks about ONE forward computation at one point, so both read
-    one block pass. The residuals come out the same either way, so the pass
-    count is what has to be asserted; the residual tests are the numerical
-    guard. Each control's pre-decision state here is an arrival state, so the
+    one block pass. The residuals come out the same either way. These tests
+    assert the pass count; the residual tests check the numbers. Each control's pre-decision state here is an arrival state, so the
     envelope term doesn't need a pass of its own.
     """
 
@@ -929,7 +928,7 @@ class TestOnePassPerGradient(unittest.TestCase):
             self.assertEqual(passes["n"], 1 + 2 * n, f"{n} control(s)")
 
     def test_foc_residual_runs_one_pass_per_control(self):
-        # The per-control pass also carries the discount factor, so the FOC
+        # The per-control pass also yields the discount factor, so the FOC
         # residual runs nothing before the loop over controls.
         for n, case in ((1, self._single), (2, self._double)):
             bp, df, vf, states, shocks = case()
@@ -941,7 +940,7 @@ class TestOnePassPerGradient(unittest.TestCase):
 def _decomposed_and_fused_bps():
     """One payoff in two parts, and the same payoff written as one symbol.
 
-    ``upkeep`` is declared FIRST and does not move with the control, which is
+    The block declares ``upkeep`` FIRST, and it does not move with the control,
     what a decomposed utility looks like at its most awkward: reading one
     symbol reads the wrong one, and reading the wrong one here reads a payoff
     the decision cannot affect at all.
@@ -999,7 +998,7 @@ class TestAPayoffWrittenInSeveralParts(unittest.TestCase):
 
     def test_the_euler_residual_differentiates_the_whole_payoff(self):
         # And this one reads the MARGINAL, so the part that does move with the
-        # control belongs in it -- the -0.1c term, which shifts the residual.
+        # control belongs in it: the -0.1c term, which shifts the residual.
         both = bellman.estimate_euler_residual(
             self.decomposed, self.df, self.states, {}, {"beta": 0.9}
         )
@@ -1029,3 +1028,71 @@ class TestAPayoffWrittenInSeveralParts(unittest.TestCase):
         )
 
         self.assertTrue(torch.all(torch.isfinite(residual["c"])))
+
+
+def _two_owner_bp():
+    """Two agents, each drawing down its own stock at gross return R.
+
+    B's payoff also counts A's control, so the sum of the two payoffs is not
+    A's payoff. Each agent's optimal rule is the same constant share of its
+    own stock, ``(1 - beta)``, whatever the other does.
+    """
+    block = model.DBlock(
+        name="two_owners",
+        dynamics={
+            "c": model.Control(["a"], agent="A"),
+            "d": model.Control(["b"], agent="B"),
+            "uA": lambda c: torch.log(c),
+            "uB": lambda c, d: torch.log(d) + 0.5 * c,
+            "a": lambda a, c, R: R * (a - c),
+            "b": lambda b, d, R: R * (b - d),
+        },
+        reward={"uA": "A", "uB": "B"},
+    )
+    calibration = {"beta": 0.9, "R": 1.05}
+    return bellman.BellmanPeriod(block, "beta", calibration), calibration
+
+
+class TestEulerResidualsBelongToTheirOwners(unittest.TestCase):
+    """Each control's Euler residual differentiates its own agent's payoff."""
+
+    def setUp(self):
+        self.bp, self.calibration = _two_owner_bp()
+        self.states = {"a": torch.tensor([1.0, 3.0]), "b": torch.tensor([2.0, 5.0])}
+
+    def _rule(self, share):
+        return lambda s, sh, p: {"c": share * s["a"], "d": share * s["b"]}
+
+    def test_each_control_is_differentiated_against_its_owners_payoff(self):
+        optimal = self._rule(1 - self.calibration["beta"])
+
+        residual = bellman.estimate_euler_residual(
+            self.bp, optimal, self.states, {}, self.calibration
+        )
+
+        self.assertEqual(set(residual), {"c", "d"})
+        for sym in ("c", "d"):
+            self.assertTrue(
+                torch.allclose(residual[sym], torch.zeros(2), atol=1e-6), sym
+            )
+
+    def test_an_agent_gets_residuals_for_its_own_controls_only(self):
+        optimal = self._rule(1 - self.calibration["beta"])
+
+        residual = bellman.estimate_euler_residual(
+            self.bp, optimal, self.states, {}, self.calibration, agent="A"
+        )
+
+        self.assertEqual(set(residual), {"c"})
+        self.assertTrue(torch.allclose(residual["c"], torch.zeros(2), atol=1e-6))
+
+    def test_a_suboptimal_rule_leaves_a_residual(self):
+        # Rejection test for the two above: the same check fails a wrong rule.
+        wrong = self._rule(0.5 * (1 - self.calibration["beta"]))
+
+        residual = bellman.estimate_euler_residual(
+            self.bp, wrong, self.states, {}, self.calibration
+        )
+
+        for sym in ("c", "d"):
+            self.assertTrue(torch.all(residual[sym].abs() > 1e-2), sym)
