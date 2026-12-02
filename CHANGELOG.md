@@ -76,6 +76,18 @@ and this project adheres to
 
 ### Fixed
 
+- `estimate_euler_residual`, and so `EulerEquationLoss`, differentiates each
+  control's residual against its deciding agent's payoff. Before, every control
+  used the sum of all rewards, or the given `agent`'s, even another agent's
+  control. With `agent` given, only that agent's controls get a residual.
+
+- `EulerEquationLoss` and `BellmanEquationLoss` redraw, in the second factor of
+  their all-in-one product, each period-t shock the decision does not observe.
+  Before, a shock arriving after the decision was shared by both factors, and
+  the loss estimated the mean squared residual, which adds its variance. A shock
+  that is partly observed, or observed by one control and hidden from another,
+  raises.
+
 - Relevance analysis no longer skips a block that declares classes `E` and
   `E_other` of its own: it refuses it as a block of several classes, where it
   had reported no reliance between instances. A projection is recognized by the
