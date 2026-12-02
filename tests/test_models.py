@@ -19,7 +19,7 @@ class test_pfm(unittest.TestCase):
             {"c": lambda m: 0.5 * m},
             # danger: normalized decision rule for unnormalized problem
             {  # initial states
-                "a": Lognormal(-6, 0),
+                "a": Lognormal(np.exp(-6), 0),
                 #'live' : 1,
                 "p": 1.0,
             },
@@ -42,7 +42,7 @@ class test_pfnm(unittest.TestCase):
                 "c_nrm": lambda m_nrm: 0.5 * m_nrm
             },  # Simple consumption function for smoke test
             {  # initial states
-                "a_nrm": Lognormal(-6, 0),
+                "a_nrm": Lognormal(np.exp(-6), 0),
                 #'live' : 1,
                 "p": 1.0,
             },
@@ -65,7 +65,7 @@ class test_consumer_models(unittest.TestCase):
                 "c": lambda m: 0.5 * m,  # simple consumption function for smoke test
             },
             {  # initial states (normalized problem: p not needed)
-                "k": Lognormal(-6, 0),
+                "k": Lognormal(np.exp(-6), 0),
             },
             sample_count=2,
             T_sim=5,
@@ -79,7 +79,7 @@ class test_consumer_models(unittest.TestCase):
                 "stigma": lambda a: a / (2 + a),  # dummy risky-share rule
             },
             {  # initial states (normalized problem: p not needed)
-                "k": Lognormal(-6, 0),
+                "k": Lognormal(np.exp(-6), 0),
                 "R": 1.03,
             },
             sample_count=2,
@@ -90,7 +90,7 @@ class test_consumer_models(unittest.TestCase):
             cons.calibration,
             cons.mortal_cons_problem,
             {"c": lambda m: m / 3},
-            {"k": Lognormal(-6, 0), "p": 1.0, "age": 0},
+            {"k": Lognormal(np.exp(-6), 0), "p": 1.0, "age": 0},
             sample_count=2,
             T_sim=5,
             seed=3,  # fixed: with these settings one agent dies at t=2
@@ -153,7 +153,7 @@ class test_consumer_models(unittest.TestCase):
             cons.calibration,
             cons.mortal_cons_problem,
             {"c": lambda m: m / 3},
-            {"k": Lognormal(-6, 0), "p": 1.0, "age": 0},
+            {"k": Lognormal(np.exp(-6), 0), "p": 1.0, "age": 0},
             sample_count=500,
             T_sim=20,
             seed=1,
@@ -337,7 +337,7 @@ class test_iterated_prisoners_dilemma(unittest.TestCase):
                 )
 
     def test_tit_for_tat_runs_in_simulator(self):
-        """The simulator carries the updated actions through multiple rounds."""
+        """The simulator passes each round's updated actions to the next round."""
         sim = Simulator(
             {},
             macid.iterated_prisoners_dilemma_block,

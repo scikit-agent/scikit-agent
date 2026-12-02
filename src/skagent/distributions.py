@@ -177,6 +177,15 @@ class Lognormal(Distribution):
         rng: np.random.Generator | None = None,
     ):
         super().__init__(backend, rng)
+        # A lognormal variable is positive, so its mean is positive and its
+        # std is at least zero. HARK's Lognormal takes the log-space mu and
+        # sigma, so a negative first argument here is likely HARK's mu.
+        if mean <= 0 or std < 0:
+            raise ValueError(
+                f"Lognormal needs mean > 0 and std >= 0, got mean={mean}, "
+                f"std={std}; the arguments are the level mean and std, not "
+                "the log-space mu and sigma"
+            )
         # Convert mean/std parameterization to mu/sigma for lognormal
         self.mean_param = mean
         self.std_param = std
@@ -415,7 +424,7 @@ class DiscreteDistributionLabeled(DiscreteDistribution):
         if hasattr(unlabeled_dist, "points") and hasattr(unlabeled_dist, "weights"):
             return cls(unlabeled_dist.points, unlabeled_dist.weights, var_names)
         if hasattr(unlabeled_dist, "discretize"):
-            # This is one of our distribution objects that needs to be discretized first
+            # One of our distribution objects: discretize it first
             discrete_dist = unlabeled_dist.discretize()
             return cls(discrete_dist.points, discrete_dist.weights, var_names)
         # Handle case where unlabeled_dist is a simple discrete dist

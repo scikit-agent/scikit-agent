@@ -76,6 +76,11 @@ and this project adheres to
 
 ### Fixed
 
+- `Lognormal` raises `ValueError` on a mean at or below zero or a negative
+  standard deviation. Before, `Lognormal(-6, 0)` drew a point mass at -6, and a
+  negative mean with a positive standard deviation drew from the distribution of
+  its absolute value.
+
 - Relevance analysis no longer skips a block that declares classes `E` and
   `E_other` of its own: it refuses it as a block of several classes, where it
   had reported no reliance between instances. A projection is recognized by the
