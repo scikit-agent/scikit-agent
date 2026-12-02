@@ -81,7 +81,8 @@ and this project adheres to
   used the sum of all rewards, or the given `agent`'s, even another agent's
   control. With `agent` given, only that agent's controls get a residual. An
   unattributed control now raises when the block's rewards have more than one
-  owner, and so does an `agent` that decides no control.
+  owner. An `agent` that decides no control raises here and when
+  `EulerEquationLoss` or `BellmanEquationLoss` is built.
 
 - `EulerEquationLoss` and `BellmanEquationLoss` redraw, in the second factor of
   their all-in-one product, each period-t shock that the loss's controls do not

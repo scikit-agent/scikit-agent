@@ -298,6 +298,11 @@ class _EquationLossBase(ABC):
         # Validate that reward variables exist (raises ValueError with agent context)
         bellman_period.get_reward_syms(agent)
 
+        controls = bellman_period.get_controls()
+        if agent is not None and not _control_owners(bellman_period, controls, agent):
+            raise ValueError(
+                f"agent {agent!r} decides none of the controls {sorted(controls)}"
+            )
         self.unobserved_shocks: list[str] = _unobserved_shocks(bellman_period, agent)
 
     @abstractmethod
@@ -592,14 +597,9 @@ class EulerEquationLoss(_EquationLossBase):
     ) -> None:
         super().__init__(bellman_period, agent=agent)
         # The controls whose residuals this loss forms.
-        controls = bellman_period.get_controls()
         self._own_controls: list[str] = list(
-            _control_owners(bellman_period, controls, agent)
+            _control_owners(bellman_period, bellman_period.get_controls(), agent)
         )
-        if not self._own_controls:
-            raise ValueError(
-                f"agent {agent!r} decides none of the controls {sorted(controls)}"
-            )
 
         if weight <= 0:
             raise ValueError(f"weight must be > 0, got {weight}")

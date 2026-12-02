@@ -571,7 +571,7 @@ class TestLossAgentChecks(unittest.TestCase):
                 _split_shock_bp(), value_function=lambda s, sh, p: s["a"]
             )
 
-    def test_an_euler_loss_refuses_an_agent_that_decides_no_control(self):
+    def test_both_losses_refuse_an_agent_that_decides_no_control(self):
         blk = block.DBlock(
             name="observer",
             dynamics={
@@ -583,5 +583,13 @@ class TestLossAgentChecks(unittest.TestCase):
             reward={"u_a": "A", "u_c": "C"},
         )
         bp = bellman.BellmanPeriod(blk, "beta", {"beta": 0.9})
-        with self.assertRaisesRegex(ValueError, "agent 'C' decides none"):
-            EulerEquationLoss(bp, agent="C")
+        build = {
+            "euler": lambda: EulerEquationLoss(bp, agent="C"),
+            "bellman": lambda: BellmanEquationLoss(
+                bp, value_function=lambda s, sh, p: s["a"], agent="C"
+            ),
+        }
+        for name, make in build.items():
+            with self.subTest(loss=name):
+                with self.assertRaisesRegex(ValueError, "agent 'C' decides none"):
+                    make()
