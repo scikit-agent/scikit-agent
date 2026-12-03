@@ -22,11 +22,11 @@ from skagent.models.benchmarks import (
 from skagent.utils import reconcile, fischer_burmeister
 from test_benchmarks import assert_consumption_policy_diagnostics
 
-# Deterministic test seed - change this single value to modify all seeding
+# Deterministic test seed - change this one value to modify all seeding
 TEST_SEED = 10077693
 
 # Device selection (but no global state modification at import time)
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+device = grid.device
 
 parameters = {"q": 1.1}
 
@@ -255,7 +255,7 @@ class TestBellmanLossFunctions(unittest.TestCase):
         def dummy_value_function(wealth):
             return 10.0 * wealth
 
-        # Test with block that has no rewards
+        # Test a block that does not declare a reward
         no_reward_block = model.DBlock(
             name="no_reward",
             shocks={"income": Normal(mu=1.0, sigma=0.1)},
@@ -278,7 +278,7 @@ class TestBellmanLossFunctions(unittest.TestCase):
         # Create a more realistic decision function
         def learned_decision_function(states_t, shocks_t, parameters):
             wealth = states_t["wealth"]
-            # More sophisticated consumption rule
+            # An affine consumption rule
             consumption = 0.3 * wealth + 0.1
             # Ensure consumption is positive and not more than wealth
             consumption = torch.maximum(consumption, torch.tensor(0.01))
@@ -390,7 +390,7 @@ class TestBellmanLossFunctions(unittest.TestCase):
 
 def test_get_euler_residual_loss():
     """Test Euler equation loss function using D-2 benchmark with analytical policy."""
-    # Use D-2 benchmark: Infinite horizon CRRA perfect foresight
+    # Use the D-2 benchmark, infinite-horizon CRRA perfect foresight
     d2_block = get_benchmark_model("D-2")
     d2_calibration = get_benchmark_calibration("D-2")
     d2_policy = get_analytical_policy("D-2")
@@ -434,9 +434,9 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
     Test Euler residuals using consumption-saving models.
 
     These tests verify that the Euler equation residual computation works correctly
-    and produces sensible results for various model specifications. The tests follow
-    the methodology described in Maliar, Maliar, and Winant (2021, JME) for testing
-    first-order conditions.
+    and produces sensible results across model specifications. The tests follow
+    the method of Maliar, Maliar, and Winant (2021, JME) for testing first-order
+    conditions.
     """
 
     def test_euler_residual_d2_optimal_policy(self):
@@ -496,8 +496,8 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
         """
         Test that a policy can be trained via Euler equation loss to achieve near-zero residual.
 
-        This is the key validation test for the Maliar et al. (2021) methodology:
-        train a neural network policy by minimizing squared Euler residuals,
+        Validates the Maliar et al. (2021) method end to end: train a neural
+        network policy by minimizing squared Euler residuals,
         and verify the trained policy satisfies the first-order conditions.
 
         Uses scikit-agent's BlockPolicyNet and train_block_nn for proper integration.
@@ -558,7 +558,7 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
         mse_residual = torch.mean(final_residual**2).item()
 
         # Trained policy should have mean |residual| < 0.07
-        # (robust across seeds with lr=0.001 and 1000 epochs)
+        # (true on every seed tried, with lr=0.001 and 1000 epochs)
         self.assertLess(
             mean_residual,
             0.07,
@@ -573,9 +573,9 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
             f"Got MSE = {mse_residual:.6e}",
         )
 
-    # Euler-only training under-identifies the level (residual -> 0 but level is
-    # platform-dependent), so it has no robust level test. Robust level recovery
-    # uses the value head: see test_maliar_training_loop_u2_analytical.
+    # Euler-only training under-identifies the level, so this file does not test
+    # it. The value head recovers the level within 5 percent on average: see
+    # test_maliar_training_loop_u2_analytical.
 
     def test_maliar_training_loop_u2_analytical(self):
         """
@@ -685,7 +685,7 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
            :class:`TestConsumptionPolicyDiagnostics` runs against the
            analytical benchmarks.
         2. Euler residual near zero in the unconstrained region (high
-           wealth), which is what the training loop actually optimizes.
+           wealth). The training loop optimizes this residual.
         """
         # Get U-3 buffer stock model (CRRA=2, with borrowing constraint)
         u3_block = get_benchmark_model("U-3")
@@ -843,7 +843,7 @@ class TestU2BorrowingAgainstHumanWealth(unittest.TestCase):
     """Test that U-2 allows borrowing against human wealth (c > m)."""
 
     def test_u2_allows_borrowing_at_low_wealth(self):
-        """Test U-2: At low wealth, consumption can exceed cash-on-hand.
+        """At low wealth, U-2 lets consumption exceed cash-on-hand.
 
         The key feature of U-2 (vs U-3) is that the agent can borrow against
         human wealth h = 1/r. At m = 0, the analytical solution is:
@@ -1078,8 +1078,8 @@ class TestU3OneSidedConstraintTraining(unittest.TestCase):
             bp, decision_fn, low_wealth_states, constraint_shocks, u3_calibration
         )
         # Allow a small slack for NN approximation; the principled
-        # statement is residual >= 0, so any negative tail of meaningful
-        # magnitude is a real failure of the one-sided loss.
+        # statement is residual >= 0, so any negative tail larger than the
+        # slack is a real failure of the one-sided loss.
         min_residual = residual.min().item()
         self.assertGreater(
             min_residual,
@@ -1214,8 +1214,8 @@ class TestBilateralFischerBurmeister(unittest.TestCase):
         cal = {"DiscFac": 0.92, "R": 1.04, "y": 1.0, "CRRA": 2.0}
         R, y = cal["R"], cal["y"]
 
-        # Lower bound only: c >= 0.5 m. The policy is pinned to the bound, so the
-        # lower bound binds (slack c - 0.5 m = 0) at every state.
+        # Lower bound only: c >= 0.5 m. The policy sets c = 0.5 m. The lower
+        # bound then binds (slack c - 0.5 m = 0) at every state.
         block = self._det_crra_block(lower_bound=lambda m: 0.5 * m)
         bp = bellman.BellmanPeriod(block, "DiscFac", cal)
 
@@ -1223,7 +1223,7 @@ class TestBilateralFischerBurmeister(unittest.TestCase):
             m = R * states_t["a"] + y
             return {"c": 0.5 * m}
 
-        a_test = torch.linspace(0.5, 4.0, 16)
+        a_test = torch.linspace(0.5, 4.0, 16, device=device)
         states = {"a": a_test}
         input_grid = grid.Grid.from_dict({"a": a_test})
 
@@ -1317,16 +1317,16 @@ class TestEulerLossAllInOneOperator(unittest.TestCase):
 
     The fixture is U-3 with a *widened transitory* shock. The transitory shock
     theta is not absorbed by the permanent-income normalization, so the
-    next-period residual has genuine variance even at a fixed policy; the
+    next-period residual has positive variance even at a fixed policy; the
     permanent-only models (e.g. U-2) divide their shock out and leave
     ``Var(f) = 0``, so they cannot exhibit the bias and would make this test
     vacuous.
     """
 
     def _stochastic_u3(self):
-        # Widen the transitory dispersion so Var(f) dominates (E[f])**2 and the
-        # bias is unmistakable; theta is transitory, so this does not just
-        # rescale. get_benchmark_model returns a fresh copy, so the override holds.
+        # Widen the transitory dispersion so Var(f) dominates (E[f])**2; theta is
+        # transitory, so this does not just rescale. Because get_benchmark_model
+        # returns a fresh copy, the override stays in this test.
         cal = dict(get_benchmark_calibration("U-3"))
         cal["sigma_theta"] = 0.3
         block = get_benchmark_model("U-3")
@@ -1337,8 +1337,8 @@ class TestEulerLossAllInOneOperator(unittest.TestCase):
 
     @staticmethod
     def _half_cash_on_hand(states, shocks, parameters):
-        # Fixed interior policy c = 0.5 m (0 < c < m). Not optimal, which is the
-        # point: it leaves a nonzero, shock-varying Euler residual to estimate,
+        # Fixed interior policy c = 0.5 m (0 < c < m), deliberately not optimal:
+        # it leaves a nonzero, shock-varying Euler residual to estimate,
         # with no training required.
         a = states["a"]
         R = parameters["R"]
@@ -1348,9 +1348,10 @@ class TestEulerLossAllInOneOperator(unittest.TestCase):
         return {"c": 0.5 * m}
 
     def test_two_evaluations_differ_independent_second_draw(self):
-        """Two evaluations on the *same* grid differ, because the loss draws an
-        independent second next-period residual internally. A single-draw square
-        is deterministic given the grid, so identical outputs would betray it."""
+        """Evaluating the loss twice on the *same* grid gives different values,
+        because the loss draws an independent second next-period residual
+        internally. A single-draw square is deterministic given the grid, so
+        identical outputs would betray it."""
         torch.manual_seed(TEST_SEED)
         bp, _, _ = self._stochastic_u3()
         n = 1024
@@ -1377,7 +1378,7 @@ class TestEulerLossAllInOneOperator(unittest.TestCase):
 
     def test_all_in_one_loss_is_unbiased_below_single_draw_square(self):
         """Averaged over independent next-period draws, the all-in-one loss
-        estimates the unbiased ``(E f)**2``, which sits strictly below the
+        estimates the unbiased ``(E f)**2``, which is strictly below the
         biased single-draw square ``E[f**2] = (E f)**2 + Var(f)``. Reverting the
         loss to a single-draw square would push it up to the biased value and
         break the bound."""
@@ -1498,10 +1499,11 @@ class TestSimulateForwardValidation(unittest.TestCase):
         self.assertIs(result, states)
 
     def test_big_t_zero_with_grid_returns_dict(self):
-        states = grid.Grid.from_dict({"m": torch.tensor([1.0, 2.0])})
+        m = torch.tensor([1.0, 2.0], device=device)
+        states = grid.Grid.from_dict({"m": m})
         result = maliar.simulate_forward(states, self.bp, self.policy, {}, big_t=0)
         self.assertIsInstance(result, dict)
-        self.assertTrue(torch.allclose(result["m"], torch.tensor([1.0, 2.0])))
+        self.assertTrue(torch.allclose(result["m"], m))
 
 
 class TestSimulateForwardHappyPath(unittest.TestCase):
@@ -1675,7 +1677,7 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
     def test_none_bellman_period_raises(self):
         with self.assertRaises(TypeError):
             maliar.maliar_training_loop(
-                None,
+                None,  # ty: ignore[invalid-argument-type]
                 self.loss_fn,
                 self.states,
                 self.calibration,
@@ -1686,7 +1688,7 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
         with self.assertRaises(TypeError):
             maliar.maliar_training_loop(
                 self.bp,
-                "not_a_function",
+                "not_a_function",  # ty: ignore[invalid-argument-type]
                 self.states,
                 self.calibration,
                 random_seed=TEST_SEED,
@@ -1698,7 +1700,7 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                None,
+                None,  # ty: ignore[invalid-argument-type]
                 random_seed=TEST_SEED,
             )
 
@@ -1708,7 +1710,10 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
             maliar.maliar_training_loop(
                 self.bp,
                 self.loss_fn,
-                {"m": torch.tensor([1.0]), "g": torch.tensor([1.0])},
+                {
+                    "m": torch.tensor([1.0]),
+                    "g": torch.tensor([1.0]),
+                },  # ty: ignore[invalid-argument-type]
                 self.calibration,
                 random_seed=TEST_SEED,
             )
@@ -1847,7 +1852,7 @@ class TestMaliarDivergence(_Case4LoopTestCase):
             self._run(loss_fn)
 
     def test_nan_logs_no_convergence(self):
-        """The divergence never reaches the 'Converged after' log line."""
+        """A diverging run never logs 'Converged after'."""
         loss_fn = self._loss_going_nan_at(self.epochs + 3)
         with self.assertLogs(level=logging.INFO) as logs:
             with self.assertRaises(RuntimeError):
@@ -2009,7 +2014,7 @@ class TestComputeSlack(unittest.TestCase):
         shocks_t = {}
         controls_t = {"c": torch.tensor([1.0])}  # c < m = R*a = 2.08
         _, slack = self.loss_fn._slacks("c", controls_t, states_t, shocks_t)
-        self.assertIsNotNone(slack)
+        assert slack is not None
         self.assertTrue((slack > 0).all())
 
     def test_slack_zero_when_binding(self):
@@ -2019,7 +2024,7 @@ class TestComputeSlack(unittest.TestCase):
         ub = 1.04 * 2.0  # m = R*a
         controls_t = {"c": torch.tensor([ub])}
         _, slack = self.loss_fn._slacks("c", controls_t, states_t, shocks_t)
-        self.assertIsNotNone(slack)
+        assert slack is not None
         self.assertAlmostEqual(slack.item(), 0.0, places=4)
 
     def test_no_upper_bound_returns_none(self):
@@ -2091,7 +2096,7 @@ class TestValidationTypeChecks(unittest.TestCase):
                 lambda df, g: torch.tensor(0.0),
                 states,
                 {"beta": 0.9},
-                max_iterations=1.5,
+                max_iterations=1.5,  # ty: ignore[invalid-argument-type]
             )
 
 
@@ -2144,7 +2149,10 @@ class TestBellmanEquationLossValidation(unittest.TestCase):
         with self.assertRaises(
             TypeError, msg="value_function must be a callable or a dict"
         ):
-            loss.BellmanEquationLoss(bp, value_function="not_callable")
+            loss.BellmanEquationLoss(
+                bp,
+                value_function="not_callable",  # ty: ignore[invalid-argument-type]
+            )
 
     def test_negative_foc_weight_raises(self):
         block = model.DBlock(

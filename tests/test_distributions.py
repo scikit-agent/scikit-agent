@@ -200,6 +200,15 @@ class TestDistributions(unittest.TestCase):
         assert log_dist.mean_param == 1
         assert log_dist.std_param == 0.5
 
+    def test_lognormal_rejects_impossible_moments(self):
+        """A lognormal is positive, so its mean is positive and its std nonnegative."""
+        nan, inf = np.nan, np.inf
+        cases = [(-6, 0), (0, 0), (-6, 1), (1, -0.5), (nan, 1), (1, nan), (inf, 1)]
+        for mean, std in [*cases, (1, inf)]:
+            with self.subTest(mean=mean, std=std):
+                with pytest.raises(ValueError, match="Lognormal"):
+                    Lognormal(mean, std)
+
     def test_lognormal_unsupported_backend_error(self):
         """Test Lognormal distribution with unsupported backend raises error"""
         log_dist = Lognormal(1, 0.5, backend="scipy")
@@ -450,7 +459,7 @@ class TestDistributions(unittest.TestCase):
         class BadDist:
             pass
 
-        bad_dist = BadDist()  # type: ignore
+        bad_dist = BadDist()
 
         def dummy_func(x: float) -> float:
             return x
@@ -512,8 +521,6 @@ class TestDistributions(unittest.TestCase):
     def test_distribution_imports(self):
         """Test that required distributions are importable"""
         # Since scipy and torch are hard dependencies, they should always import
-        from skagent.distributions import Normal, Lognormal, Bernoulli, Uniform
-
         # Test that we can create instances
         n = Normal(0, 1)
         ln = Lognormal(1, 0.5)
@@ -543,7 +550,7 @@ class TestDistributions(unittest.TestCase):
         # This specifically tests the torch_dist.LogNormal creation in lines 163-172
         if hasattr(Lognormal(1.0, 0.5, backend="torch"), "_dist"):
             lognorm_dist = Lognormal(1.0, 0.5, backend="torch")
-            # Verify the torch distribution was created properly
+            # Check that the constructor built the torch distribution
             assert hasattr(lognorm_dist, "_dist")
             # Test that it can generate samples
             samples = lognorm_dist.draw(3)
@@ -566,8 +573,6 @@ class TestDistributions(unittest.TestCase):
                 return float(point_obj["wrong_key"])  # Direct wrong key access
 
             # Call expected with a function that tries to access wrong key after TypeError
-            from skagent.distributions import expected
-
             points = np.array([1.0])
             weights = np.array([1.0])
             dd = DiscreteDistribution(points, weights, var_names=["x"])
@@ -601,7 +606,7 @@ class TestDistributions(unittest.TestCase):
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
 
-            # Directly test the warning that would be issued on scipy import failure
+            # Directly test the warning emitted by the module when scipy fails to import
             warnings.warn(
                 "scipy not available, some distributions may not work", stacklevel=2
             )

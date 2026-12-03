@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import math
+from typing import Any
 import numpy as np
+import numpy.typing as npt
 import torch
 import torch.distributions as torch_dist
 from scipy import stats
@@ -18,6 +20,10 @@ class Distribution(ABC):
     Base class for all distributions, providing a common interface
     that works with both scipy and torch backends.
     """
+
+    # The scipy frozen distribution or torch distribution that a subclass
+    # builds for its backend; icdf and log_prob call it.
+    _dist: Any
 
     def __init__(self, backend: str = "scipy", rng: np.random.Generator | None = None):
         """
@@ -177,6 +183,15 @@ class Lognormal(Distribution):
         rng: np.random.Generator | None = None,
     ):
         super().__init__(backend, rng)
+        # A lognormal variable is positive, so its mean is positive and its
+        # std is at least zero, both finite. HARK's Lognormal takes the
+        # log-space mu and sigma, so a negative first argument is likely HARK's mu.
+        if not (np.isfinite(mean) and np.isfinite(std)) or mean <= 0 or std < 0:
+            raise ValueError(
+                f"Lognormal needs a finite mean > 0 and a finite std >= 0, got "
+                f"mean={mean}, std={std}; the arguments are the level mean and "
+                "std, not the log-space mu and sigma"
+            )
         # Convert mean/std parameterization to mu/sigma for lognormal
         self.mean_param = mean
         self.std_param = std
@@ -184,7 +199,7 @@ class Lognormal(Distribution):
         # Handle degenerate case where std=0 (point mass at mean)
         if std == 0:
             self.is_degenerate = True
-            self.mu = np.log(mean) if mean > 0 else -np.inf
+            self.mu = np.log(mean)
             self.sigma = 0
             self._dist = None  # Will handle in draw() method
         else:
@@ -370,8 +385,8 @@ class DiscreteDistribution:
 
     def __init__(
         self,
-        points: np.ndarray,
-        weights: np.ndarray,
+        points: npt.ArrayLike,
+        weights: npt.ArrayLike,
         var_names: list[str] | None = None,
         rng: np.random.Generator | None = None,
     ):
@@ -415,7 +430,7 @@ class DiscreteDistributionLabeled(DiscreteDistribution):
         if hasattr(unlabeled_dist, "points") and hasattr(unlabeled_dist, "weights"):
             return cls(unlabeled_dist.points, unlabeled_dist.weights, var_names)
         if hasattr(unlabeled_dist, "discretize"):
-            # This is one of our distribution objects that needs to be discretized first
+            # One of our distribution objects: discretize it first
             discrete_dist = unlabeled_dist.discretize()
             return cls(discrete_dist.points, discrete_dist.weights, var_names)
         # Handle case where unlabeled_dist is a simple discrete dist
