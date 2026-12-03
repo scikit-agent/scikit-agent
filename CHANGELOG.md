@@ -76,6 +76,23 @@ and this project adheres to
 
 ### Fixed
 
+- `estimate_euler_residual`, and so `EulerEquationLoss`, differentiates each
+  control's residual against its deciding agent's payoff. Before, every control
+  used the sum of all rewards, or the given `agent`'s, even another agent's
+  control. With `agent` given, only that agent's controls get a residual. An
+  unattributed control now raises when the block's rewards have more than one
+  owner. An `agent` that decides no control raises here and when
+  `EulerEquationLoss` or `BellmanEquationLoss` is built.
+
+- `EulerEquationLoss` and `BellmanEquationLoss` redraw, in the second factor of
+  their all-in-one product, each period-t shock that the loss's controls do not
+  observe, and the Euler loss recomputes there any other agent's control that
+  observes it. Before, a shock arriving after the decision was shared by both
+  factors, and the loss estimated the mean squared residual, which adds its
+  variance. Building either loss raises on a shock that one of its controls
+  observes only in part, or that one of its controls observes and another does
+  not.
+
 - Relevance analysis no longer skips a block that declares classes `E` and
   `E_other` of its own: it refuses it as a block of several classes, where it
   had reported no reliance between instances. A projection is recognized by the
@@ -210,7 +227,7 @@ Changed or Removed below.
   that apart from a block that never had one. A document holding `blocks` has
   its sub-blocks validated too.
 
-- `skagent.models.aiyagari`, many households saving out of labour income whose
+- `skagent.models.aiyagari`, many households saving out of labor income whose
   average assets are the economy's capital, which sets the interest rate and
   wage they all face. The market block is declared before the households, so
   capital is read off the assets they arrived with and simulating T periods runs
@@ -219,7 +236,7 @@ Changed or Removed below.
   The map is increasing and concave through the origin, so the aggregate
   converges to that point monotonically from any starting capital. The model
   therefore checks the arithmetic of a dynamic path through an entity class and
-  not only its shape: once the realized average labour endowment is added back,
+  not only its shape: once the realized average labor endowment is added back,
   every simulated period matches the closed form to rounding error. At a
   thousand households over two hundred periods the aggregate ends within 3% of
   its analytic stationary point; the remaining gap is sampling noise in the
@@ -1104,9 +1121,9 @@ First release.
 - `D-4` benchmark: a deterministic CRRA consumption-savings model with a binding
   borrowing constraint (`c <= m`) and impatience (`betaR = 0.9568 < 1`). The
   binding constraint precludes a closed form, so instead of an analytical policy
-  it ships `d4_vfi_reference_policy` (a value-function-iteration oracle, reached
-  via the new `get_reference_policy` accessor). The model dynamics and the
-  constraint live entirely in the `DBlock`. The accompanying
+  it provides `d4_vfi_reference_policy` (a value-function-iteration oracle,
+  reached via the new `get_reference_policy` accessor). The model dynamics and
+  the constraint live entirely in the `DBlock`. The accompanying
   `TestD4ConstrainedEulerVFI` trains a policy-only network on the
   Fischer-Burmeister Euler/KKT residual (`EulerEquationLoss(constrained=True)`)
   and matches the oracle to a mean gap of 0.30% (max 0.83%): the in-package

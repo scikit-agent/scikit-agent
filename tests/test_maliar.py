@@ -299,7 +299,9 @@ class TestBellmanLossFunctions(unittest.TestCase):
 
         self.assertIsInstance(losses, torch.Tensor)
         self.assertEqual(losses.shape, (5,))
-        self.assertTrue(torch.all(losses >= 0))
+        # Each factor draws its own income, which arrives after the decision.
+        # One point's product can then be negative.
+        self.assertTrue(torch.all(torch.isfinite(losses)))
 
         # Test that loss changes with different decision functions
         def different_decision_function(states_t, shocks_t, parameters):
