@@ -268,6 +268,25 @@ function; the optimizer then trains both heads. The known-solution example below
 drives such a network with {py:func}`~skagent.ann.train_block_nn` directly
 instead, resampling the states between batches itself.
 
+A network passed as `policy_net` is trained in place, and the loop ignores
+`network_width`. Building the network yourself is also how to rescale an input
+that spans orders of magnitude, for example wealth in a heterogeneous-agent
+model. On the raw input a saturated output can round a control to its bound, and
+the loss turns non-finite. The `input_transform` argument of
+{py:class}`~skagent.ann.BlockPolicyNet` maps an information-set symbol to an
+elementwise function, such as `torch.asinh`, that the hidden layers read in
+place of the raw value; the control's bounds still read the raw value.
+
+```python
+import torch
+from skagent.ann import BlockPolicyNet
+
+net = BlockPolicyNet(bp, width=32, input_transform={"m": torch.asinh})
+policy, states = maliar.maliar_training_loop(
+    bp, euler_loss, states_0, calibration, policy_net=net
+)
+```
+
 ## Constrained Controls
 
 When a control is bounded and the constraint can bind, pass `constrained=True`
