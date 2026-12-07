@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 import os
+from typing import Any
 
 import pytest
 import torch
@@ -104,7 +105,7 @@ def pytest_collection_modifyitems(config, items):
                 item.add_marker(skip)
 
 
-case_0 = {
+case_0: dict[str, Any] = {
     "block": DBlock(
         **{
             "name": "very basic case",
@@ -125,7 +126,7 @@ case_0 = {
 }
 case_0["bp"] = BellmanPeriod(case_0["block"], "beta", case_0["calibration"])
 
-case_1 = {
+case_1: dict[str, Any] = {
     "block": DBlock(
         **{
             "name": "lr_test_1 - shock",
@@ -160,7 +161,7 @@ case_1 = {
 }
 case_1["bp"] = BellmanPeriod(case_1["block"], "beta", case_1["calibration"])
 
-case_2 = {
+case_2: dict[str, Any] = {
     "block": DBlock(
         **{
             "name": "lr_test_2 - hidden shock",
@@ -186,7 +187,7 @@ case_2 = {
 }
 case_2["bp"] = BellmanPeriod(case_2["block"], "beta", case_2["calibration"])
 
-case_3 = {
+case_3: dict[str, Any] = {
     "block": DBlock(
         **{
             "name": "lr_test_3 - two shocks, one hidden",
@@ -226,7 +227,7 @@ case_3 = {
 }
 case_3["bp"] = BellmanPeriod(case_3["block"], "beta", case_3["calibration"])
 
-case_4 = {
+case_4: dict[str, Any] = {
     "block": DBlock(
         **{
             "name": "maliar test - non-trivial ergodic states",
@@ -261,7 +262,7 @@ case_4 = {
 }
 case_4["bp"] = BellmanPeriod(case_4["block"], "beta", case_4["calibration"])
 
-case_5 = {
+case_5: dict[str, Any] = {
     "block": DBlock(
         **{
             "name": "double bounded control -- upper bound binds",
@@ -287,7 +288,7 @@ case_5 = {
 }
 case_5["bp"] = BellmanPeriod(case_5["block"], "beta", case_5["calibration"])
 
-case_6 = {
+case_6: dict[str, Any] = {
     "block": DBlock(
         **{
             "name": "double bounded control -- lower bound binds",
@@ -315,7 +316,7 @@ case_6 = {
 }
 case_6["bp"] = BellmanPeriod(case_6["block"], "beta", case_6["calibration"])
 
-case_7 = {
+case_7: dict[str, Any] = {
     "block": DBlock(
         **{
             "name": "lower bounded control only",
@@ -341,7 +342,7 @@ case_7 = {
 }
 case_7["bp"] = BellmanPeriod(case_7["block"], "beta", case_7["calibration"])
 
-case_8 = {
+case_8: dict[str, Any] = {
     "block": DBlock(
         **{
             "name": "upper bounded control only",
@@ -367,7 +368,7 @@ case_8 = {
 }
 case_8["bp"] = BellmanPeriod(case_8["block"], "beta", case_8["calibration"])
 
-case_9 = {
+case_9: dict[str, Any] = {
     "block": DBlock(
         **{
             "name": "empty information set",
@@ -389,7 +390,7 @@ case_9 = {
 }
 case_9["bp"] = BellmanPeriod(case_9["block"], "beta", case_9["calibration"])
 
-case_10 = {
+case_10: dict[str, Any] = {
     "block": DBlock(
         **{
             "name": "multi control case",
@@ -411,7 +412,7 @@ case_10 = {
 }
 case_10["bp"] = BellmanPeriod(case_10["block"], "beta", case_10["calibration"])
 
-case_11 = {
+case_11: dict[str, Any] = {
     "block": DBlock(
         **{
             "name": "non-trivial continuation value",
@@ -443,7 +444,7 @@ case_11["bp"] = BellmanPeriod(case_11["block"], "beta", {"beta": 0.9})
 # Unlike case_0 .. case_11 it carries no ``bp``: the model has a crossing, so
 # each firm's optimal quantity depends on what the others chose, which is not a
 # dynamic programming problem. Its decision rules are supplied, not solved for.
-case_12 = {
+case_12: dict[str, Any] = {
     "block": cournot.cournot_block,
     "calibration": cournot.collusion_calibration(),
     "supplied_dr": {"q": cournot.profile_rules(cournot.PROFILES["cournot-nash"])},
