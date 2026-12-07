@@ -10,6 +10,7 @@ import torch
 
 from skagent.bellman import (
     BellmanPeriod,
+    _control_owners,
     _extract_period_shocks,
     estimate_bellman_foc_residual,
     estimate_bellman_residual,
@@ -17,6 +18,7 @@ from skagent.bellman import (
     estimate_euler_residual,
 )
 from skagent.grid import Grid
+from skagent.relevance import HIDDEN, OBSERVED
 from skagent.utils import any_nan, fischer_burmeister, reconcile
 
 logger = logging.getLogger(__name__)
@@ -49,8 +51,8 @@ def static_reward(
     parameters : dict, optional
         Calibration parameters (defaults to the period's calibration).
     agent : str or None, optional
-        Name of reference agent for rewards. When omitted, every reward symbol
-        in the block is summed, which is one agent's payoff only if the block
+        Name of reference agent for rewards. When omitted, the function sums
+        every reward symbol in the block, which is one agent's payoff only if the block
         has one agent; on a block whose utilities have several owners it is the
         sum of their payoffs and no agent's objective.
 
@@ -102,7 +104,7 @@ def _prepare_loss_inputs(
 class CustomLoss:
     """
     A custom loss function that computes the negative reward for a block,
-    assuming it is executed just once (a non-dynamic model)
+    assuming the block executes just once (a non-dynamic model)
 
     Parameters
     ----------
@@ -110,8 +112,8 @@ class CustomLoss:
         ``loss_function(bellman_period, dr, states, shocks=, parameters=,
         agent=)`` returning a per-sample reward, whose negative is the loss.
     bellman_period : BellmanPeriod
-        The period being trained. Its calibration is what the loss is evaluated
-        at.
+        The period whose decision rule the loss trains. The loss evaluates at
+        its calibration.
     agent : str, optional
         Whose payoff to maximize. See :class:`StaticRewardLoss`.
     other_dr : dict of callable, optional
@@ -127,11 +129,11 @@ class CustomLoss:
         self.agent = agent
 
     def __call__(self, dr, input_grid: Grid):
-        """*dr* maps each control symbol to a decision RULE -- a function over
-        that control's information set -- and is merged over *other_dr*. A
-        decision FUNCTION, which takes the arrival states, shocks and
-        calibration in total, is not accepted here: there is nothing to merge
-        one into.
+        """*dr* maps each control symbol to a decision RULE (a function over
+        that control's information set) and the loss merges it over *other_dr*.
+        The loss does not accept a decision FUNCTION, which takes arrival
+        states and shocks together with the calibration: there is nothing to
+        merge one into.
         """
         states, shock_vals, fresh_dr = _prepare_loss_inputs(
             self.bellman_period,
@@ -155,21 +157,21 @@ class CustomLoss:
 class StaticRewardLoss(CustomLoss):
     """
     A loss function that computes the negative reward for a block,
-    assuming it is executed just once (a non-dynamic model)
+    assuming the block executes just once (a non-dynamic model)
 
     Parameters
     ----------
     bellman_period : BellmanPeriod
-        The period whose reward is maximized.
+        The period whose reward the loss maximizes.
     other_dr : dict of callable, optional
         Decision rules for the controls this loss is not training, held fixed.
     agent : str, optional
-        Whose payoff to maximize: the sum of the reward symbols that agent
-        owns. Required on a block whose utilities have more than one owner,
-        since without it the loss maximizes the sum of every agent's reward --
-        a planner's objective, and no player's. Use
+        Whose payoff to maximize: the sum of the reward symbols assigned to
+        that agent. Required when the block's utilities have more than one
+        owner, since without it the loss maximizes the sum of every agent's
+        reward, which is a planner's objective and no player's. Use
         :meth:`skagent.block.Block.deciding_agent` to read it off the control
-        being trained.
+        this loss trains.
     """
 
     def __init__(self, bellman_period, *, agent=None, other_dr=None):
@@ -184,15 +186,16 @@ class EstimatedDiscountedLifetimeRewardLoss:
     -----------
 
     bellman_period : BellmanPeriod
-        The period being trained. Its calibration is what the loss is evaluated
-        at.
+        The period whose decision rule the loss trains. The loss evaluates at
+        its calibration.
     big_t : int
         The number of time steps to compute reward for.
     agent : str, optional
-        Whose payoff to maximize: the sum of the reward symbols that agent owns,
-        discounted over *big_t* periods. Required on a block whose utilities
-        have more than one owner, since without it the loss maximizes the sum of
-        every agent's reward -- a planner's objective, and no player's.
+        Whose payoff to maximize: the sum of the reward symbols assigned to that
+        agent, discounted over *big_t* periods. Required when the block's
+        utilities have more than one owner, since without it the loss maximizes
+        the sum of every agent's reward, which is a planner's objective and no
+        player's.
     """
 
     def __init__(self, bellman_period, *, big_t, agent=None):
@@ -225,6 +228,41 @@ class EstimatedDiscountedLifetimeRewardLoss:
             shocks_by_t=shocks_by_t,
         )
         return -edlr
+
+
+def _unobserved_shocks(bellman_period: BellmanPeriod, agent: str | None) -> list[str]:
+    """Period-t shocks that *agent*'s decisions do not observe.
+
+    Reads :meth:`skagent.block.Block.shock_roles` for the controls whose
+    residuals the loss forms. A shock the information set only partly reveals
+    needs its conditional law on that set, which neither sharing nor
+    redrawing supplies. A shock observed by one control and hidden from
+    another needs two treatments in one period-wide draw. Both raise.
+
+    Raises
+    ------
+    ValueError
+        If some control's role for a shock is mixed, or the role differs across
+        controls.
+    """
+    shocks = list(bellman_period.get_shocks())
+    if not shocks:
+        return []
+    decisions = _control_owners(bellman_period, bellman_period.get_controls(), agent)
+    roles = bellman_period.block.shock_roles(bellman_period.calibration)
+    unobserved = []
+    for shock in shocks:
+        found = {roles[d][shock] for d in decisions}
+        if found - {OBSERVED, HIDDEN} or len(found) > 1:
+            raise ValueError(
+                f"shock {shock!r} has roles "
+                f"{ {d: roles[d][shock] for d in decisions} } for the controls "
+                "this loss differentiates; an all-in-one draw needs it observed "
+                "by all of them or hidden from all of them"
+            )
+        if found == {HIDDEN}:
+            unobserved.append(shock)
+    return unobserved
 
 
 class _EquationLossBase(ABC):
@@ -260,28 +298,48 @@ class _EquationLossBase(ABC):
         # Validate that reward variables exist (raises ValueError with agent context)
         bellman_period.get_reward_syms(agent)
 
+        controls = bellman_period.get_controls()
+        if agent is not None and not _control_owners(bellman_period, controls, agent):
+            raise ValueError(
+                f"agent {agent!r} decides none of the controls {sorted(controls)}"
+            )
+        self.unobserved_shocks: list[str] = _unobserved_shocks(bellman_period, agent)
+
     @abstractmethod
     def __call__(self, df: Callable, input_grid: Grid) -> torch.Tensor: ...
 
     def _redraw_next_shocks(self, states_t: dict, shocks: dict) -> dict:
-        """Return *shocks* with an independent second draw of the ``{sym}_1`` keys.
+        """Return *shocks* with an independent second draw of what the decision cannot see.
 
-        The input grid supplies the first next-period draw; the all-in-one
-        operator (MMW 2021, Def. 2.7) multiplies residuals at two independent
-        ones. For a deterministic model there is nothing to draw, and the two
-        coincide. The batch comes from the states, or from the grid's shocks
-        when the period has no arrival states; an aggregate shock draws one
-        value, which the whole batch shares.
+        The input grid supplies the first draw; the all-in-one operator (MMW
+        2021, Def. 2.7) multiplies residuals at two independent ones. A residual
+        is an expectation conditional on the decision's information set. The
+        second draw replaces every ``{sym}_1`` key and the ``{sym}_0``
+        key of each shock hidden from the decision, and keeps the observed ones.
+        The Bellman residual takes the same rule because the library's value
+        functions read that information set
+        (:meth:`skagent.ann.BlockValueNet.value_function`); a value function of
+        the arrival state alone would need every ``{sym}_0`` redrawn. A
+        deterministic model leaves nothing to draw, and the two coincide. The
+        batch size comes from the states, or from the grid's shocks when the
+        period lacks arrival states; an aggregate shock draws one value, which
+        the whole batch shares.
         """
         template = next(iter({**states_t, **shocks}.values()), None)
         if template is None:
             return shocks
         n = template.shape[0]
-        draws = self.bellman_period.draw_shocks(n)
-        return shocks | {
-            f"{s}_1": reconcile(template, np.full(n, v) if np.ndim(v) == 0 else v)
-            for s, v in draws.items()
+
+        def batch(v):
+            return reconcile(template, np.full(n, v) if np.ndim(v) == 0 else v)
+
+        redrawn = {
+            f"{s}_1": batch(v) for s, v in self.bellman_period.draw_shocks(n).items()
         }
+        if self.unobserved_shocks:
+            current = self.bellman_period.draw_shocks(n)
+            redrawn |= {f"{s}_0": batch(current[s]) for s in self.unobserved_shocks}
+        return shocks | redrawn
 
     def _extract_states_and_shocks(
         self, input_grid: Grid
@@ -328,8 +386,9 @@ class BellmanEquationLoss(_EquationLossBase):
     Creates a Bellman equation loss function for the Maliar method.
 
     The Bellman equation is: V(s) = max_c { u(s,c,ε) + β E_ε'[V(s')] }
-    where s' = f(s,c,ε) is the next state given current state s, control c, and shock ε,
-    and the expectation E_ε' is taken over future shock realizations ε'.
+    where s' = f(s,c,ε) is the next state as a function of the current state s,
+    control c, and shock ε,
+    and the expectation E_ε' runs over future shock realizations ε'.
 
     This function expects the input grid to contain two independent shock realizations:
     - {shock_sym}_0: shocks for period t (used for immediate reward and transitions)
@@ -340,7 +399,11 @@ class BellmanEquationLoss(_EquationLossBase):
     bellman_period : BellmanPeriod
         The model block containing dynamics, rewards, and shocks
     value_function : callable
-        A value function that takes state variables and returns value estimates
+        A value function that takes state variables and returns value
+        estimates. Both factors of the loss share the period-t shocks the
+        decision observes, so the estimate is unbiased only when the value
+        function reads the decision's information set, as
+        :class:`~skagent.ann.BlockValueNet` does.
     agent : str, optional
         Agent identifier for rewards
     foc_weight : float, optional
@@ -473,18 +536,18 @@ class EulerEquationLoss(_EquationLossBase):
     where :math:`f` is the residual that equals zero at optimality, :math:`s_{t+1}` is
     the next-period arrival state, and :math:`m'` is the pre-decision state.
 
-    The discount factor :math:`\\beta` is obtained from the ``BellmanPeriod`` via
+    The loss obtains the discount factor :math:`\\beta` from the ``BellmanPeriod`` via
     ``bellman_period.discount_variable``, so it adapts to the model's calibration.
 
     **Multi-control support:**
 
-    For models with :math:`J` control variables, a separate Euler residual is
-    computed per control.  The loss sums over all controls:
+    For models with :math:`J` control variables, the loss computes a separate
+    Euler residual per control.  The loss sums over all controls:
     :math:`L = \\sum_j w \\cdot f_j^2`.
 
     **Handling Inequality Constraints (Fischer-Burmeister):**
 
-    When ``constrained=True``, a control's declared bounds are turned into a
+    When ``constrained=True``, the loss turns a control's declared bounds into a
     smooth complementarity residual via the Fischer-Burmeister function
     (Maliar et al. 2021, equation 25), :math:`\\text{FB}(a, b) = a + b -
     \\sqrt{a^2 + b^2 + \\varepsilon}`, which is zero (up to the regularizer
@@ -533,6 +596,10 @@ class EulerEquationLoss(_EquationLossBase):
         constrained: bool = False,
     ) -> None:
         super().__init__(bellman_period, agent=agent)
+        # The controls whose residuals this loss forms.
+        self._own_controls: list[str] = list(
+            _control_owners(bellman_period, bellman_period.get_controls(), agent)
+        )
 
         if weight <= 0:
             raise ValueError(f"weight must be > 0, got {weight}")
@@ -568,7 +635,7 @@ class EulerEquationLoss(_EquationLossBase):
     ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
         """Return the lower and upper slacks ``x - lb`` and ``ub - x``.
 
-        Either is ``None`` when the control has no bound on that side. Both
+        Either is ``None`` when the control lacks a bound on that side. Both
         bounds read one pre-decision state, computed once.
         """
         lower_params = self._lower_bound_params.get(control_sym)
@@ -594,26 +661,35 @@ class EulerEquationLoss(_EquationLossBase):
         return slack_lower, slack_upper
 
     def _aio_residual_pair(self, df: Callable, states_t: dict, shocks: dict):
-        """Two Euler residuals sharing the current control, at two independent
-        next-period shock draws (MMW JME'21 all-in-one operator, Def. 2.7).
+        """Euler residuals at two independent draws of what the decision cannot
+        see (MMW JME'21 all-in-one operator, Def. 2.7).
 
-        The squared expected residual is estimated by the *product* of two
-        residuals evaluated at independent draws of the next-period shock,
-        which is unbiased: ``E[f_a f_b] = (E[f])**2``. Squaring a single
-        residual would instead add ``Var(f) >= 0``, biasing the solution of any
-        stochastic model. For deterministic models the two draws coincide and
-        the product reduces to ``f**2``.
+        The first residual takes the grid's shocks. The second redraws every
+        next-period shock and each period-t shock that the loss's controls do
+        not observe, and keeps the observed ones. Those controls take one value
+        in both factors, and the second draw recomputes any other agent's
+        control that observes a redrawn shock. The product is then unbiased given
+        the decision's information set, ``E[f_a f_b] = (E[f])**2``, where
+        squaring one residual adds ``Var(f) >= 0`` and biases the solution of
+        any stochastic model. For deterministic models the two draws coincide
+        and the product reduces to ``f**2``.
 
         Returns ``(res_a, res_b, controls_t, shocks_t)``.
         """
         # The input grid's draws are the first factor's shocks as given.
         shocks_t, _ = _extract_period_shocks(self.bellman_period, shocks)
-        # Current control: computed once and shared by both factors so the
-        # all-in-one product cancels the cross terms to (E[f])**2.
         controls_t = self.bellman_period.compute_controls(
             df, states_t, shocks=shocks_t, parameters=self.parameters
         )
         shocks_b = self._redraw_next_shocks(states_t, shocks)
+        controls_b = controls_t
+        others = set(controls_t) - set(self._own_controls)
+        if self.unobserved_shocks and others:
+            redrawn_t, _ = _extract_period_shocks(self.bellman_period, shocks_b)
+            recomputed = self.bellman_period.compute_controls(
+                df, states_t, shocks=redrawn_t, parameters=self.parameters
+            )
+            controls_b = controls_t | {sym: recomputed[sym] for sym in others}
         res_a = estimate_euler_residual(
             self.bellman_period,
             df,
@@ -630,7 +706,7 @@ class EulerEquationLoss(_EquationLossBase):
             shocks_b,
             self.parameters,
             self.agent,
-            controls_t=controls_t,
+            controls_t=controls_b,
         )
         return res_a, res_b, controls_t, shocks_t
 
@@ -656,16 +732,17 @@ class EulerEquationLoss(_EquationLossBase):
 
         Notes
         -----
-        Each residual f is computed with ε₀ for transitions from t to t+1 and
+        The loss computes each residual f with ε₀ for transitions from t to t+1 and
         an independent ε₁ for transitions from t+1 to t+2 (Maliar et al. 2021,
         Definition 2.7). The loss is the product of two such residuals that
-        share ε₀ and draw ε₁ independently, L = f(ε₀, ε₁ᵃ) f(ε₀, ε₁ᵇ), whose
-        expectation is the squared expected residual.
+        share the part of ε₀ the decision observes and draw the rest of ε₀ and
+        all of ε₁ independently. Its expectation is the squared expected
+        residual given the decision's information set.
         """
         states_t, shocks = self._extract_states_and_shocks(input_grid)
 
         # All-in-one operator: form the product of two residuals at independent
-        # next-period draws, never the square of a single draw (MMW eq. 12).
+        # next-period draws, never the square of one draw (MMW eq. 12).
         res_a, res_b, controls_t, shocks_t = self._aio_residual_pair(
             df, states_t, shocks
         )
