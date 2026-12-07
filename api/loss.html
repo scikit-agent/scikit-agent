@@ -6,7 +6,7 @@
 <link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Distributions" href="distributions.html"><link rel="prev" title="Environments" href="environments.html">
 
     <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
-        <title>Loss Functions - scikit-agent 0.2.1.dev75+g88fc790c8</title>
+        <title>Loss Functions - scikit-agent 0.2.1.dev80+gfd297f1a5</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/sphinx_autodoc_typehints.css?v=057ac668" />
@@ -169,7 +169,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">scikit-agent 0.2.1.dev75+g88fc790c8</div></a>
+      <a href="../index.html"><div class="brand">scikit-agent 0.2.1.dev80+gfd297f1a5</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -310,8 +310,9 @@ residuals.</p>
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">skagent.loss.</span></span><span class="sig-name descname"><span class="pre">BellmanEquationLoss</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">bellman_period</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">value_function</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">agent</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">foc_weight</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#skagent.loss.BellmanEquationLoss" title="Link to this definition">¶</a></dt>
 <dd><p>Creates a Bellman equation loss function for the Maliar method.</p>
 <p>The Bellman equation is: V(s) = max_c { u(s,c,ε) + β E_ε’[V(s’)] }
-where s’ = f(s,c,ε) is the next state given current state s, control c, and shock ε,
-and the expectation E_ε’ is taken over future shock realizations ε’.</p>
+where s’ = f(s,c,ε) is the next state as a function of the current state s,
+control c, and shock ε,
+and the expectation E_ε’ runs over future shock realizations ε’.</p>
 <p>This function expects the input grid to contain two independent shock realizations:
 - {shock_sym}_0: shocks for period t (used for immediate reward and transitions)
 - {shock_sym}_1: shocks for period t+1 (used for continuation value evaluation)</p>
@@ -319,7 +320,11 @@ and the expectation E_ε’ is taken over future shock realizations ε’.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>bellman_period</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference internal" href="bellman.html#skagent.bellman.BellmanPeriod" title="skagent.bellman.BellmanPeriod"><code class="xref py py-class docutils literal notranslate"><span class="pre">BellmanPeriod</span></code></a></span>) – The model block containing dynamics, rewards, and shocks</p></li>
-<li><p><strong>value_function</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Union" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Union</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">dict</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Callable" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Callable</span></code></a>], <a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Callable" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Callable</span></code></a>]</span>) – A value function that takes state variables and returns value estimates</p></li>
+<li><p><strong>value_function</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Union" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Union</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">dict</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Callable" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Callable</span></code></a>], <a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Callable" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Callable</span></code></a>]</span>) – A value function that takes state variables and returns value
+estimates. Both factors of the loss share the period-t shocks the
+decision observes, so the estimate is unbiased only when the value
+function reads the decision’s information set, as
+<a class="reference internal" href="algorithms.html#skagent.ann.BlockValueNet" title="skagent.ann.BlockValueNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">BlockValueNet</span></code></a> does.</p></li>
 <li><p><strong>agent</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a> | <span class="highlight sphinx_autodoc_typehints-value"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="kc"><span class="pre">None</span></span></code></a></span></span>) – Agent identifier for rewards</p></li>
 <li><p><strong>foc_weight</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">float</span></code></a></span>) – Weight on the squared first-order-condition residual added to the loss
 (default 0.0, which leaves the FOC term out).</p></li>
@@ -332,14 +337,14 @@ and the expectation E_ε’ is taken over future shock realizations ε’.</p>
 <dt class="sig sig-object py" id="skagent.loss.CustomLoss">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">skagent.loss.</span></span><span class="sig-name descname"><span class="pre">CustomLoss</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">loss_function</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bellman_period</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">agent</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">other_dr</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#skagent.loss.CustomLoss" title="Link to this definition">¶</a></dt>
 <dd><p>A custom loss function that computes the negative reward for a block,
-assuming it is executed just once (a non-dynamic model)</p>
+assuming the block executes just once (a non-dynamic model)</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>loss_function</strong> (<em>callable</em>) – <code class="docutils literal notranslate"><span class="pre">loss_function(bellman_period,</span> <span class="pre">dr,</span> <span class="pre">states,</span> <span class="pre">shocks=,</span> <span class="pre">parameters=,</span>
 <span class="pre">agent=)</span></code> returning a per-sample reward, whose negative is the loss.</p></li>
-<li><p><strong>bellman_period</strong> (<a class="reference internal" href="bellman.html#skagent.bellman.BellmanPeriod" title="skagent.bellman.BellmanPeriod"><em>BellmanPeriod</em></a>) – The period being trained. Its calibration is what the loss is evaluated
-at.</p></li>
+<li><p><strong>bellman_period</strong> (<a class="reference internal" href="bellman.html#skagent.bellman.BellmanPeriod" title="skagent.bellman.BellmanPeriod"><em>BellmanPeriod</em></a>) – The period whose decision rule the loss trains. The loss evaluates at
+its calibration.</p></li>
 <li><p><strong>agent</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Whose payoff to maximize. See <a class="reference internal" href="#skagent.loss.StaticRewardLoss" title="skagent.loss.StaticRewardLoss"><code class="xref py py-class docutils literal notranslate"><span class="pre">StaticRewardLoss</span></code></a>.</p></li>
 <li><p><strong>other_dr</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em> of </em><em>callable</em><em>, </em><em>optional</em>) – Decision rules for the controls this loss is not training, held fixed.</p></li>
 </ul>
@@ -354,13 +359,14 @@ at.</p></li>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>bellman_period</strong> (<a class="reference internal" href="bellman.html#skagent.bellman.BellmanPeriod" title="skagent.bellman.BellmanPeriod"><em>BellmanPeriod</em></a>) – The period being trained. Its calibration is what the loss is evaluated
-at.</p></li>
+<li><p><strong>bellman_period</strong> (<a class="reference internal" href="bellman.html#skagent.bellman.BellmanPeriod" title="skagent.bellman.BellmanPeriod"><em>BellmanPeriod</em></a>) – The period whose decision rule the loss trains. The loss evaluates at
+its calibration.</p></li>
 <li><p><strong>big_t</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – The number of time steps to compute reward for.</p></li>
-<li><p><strong>agent</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Whose payoff to maximize: the sum of the reward symbols that agent owns,
-discounted over <em>big_t</em> periods. Required on a block whose utilities
-have more than one owner, since without it the loss maximizes the sum of
-every agent’s reward – a planner’s objective, and no player’s.</p></li>
+<li><p><strong>agent</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Whose payoff to maximize: the sum of the reward symbols assigned to that
+agent, discounted over <em>big_t</em> periods. Required when the block’s
+utilities have more than one owner, since without it the loss maximizes
+the sum of every agent’s reward, which is a planner’s objective and no
+player’s.</p></li>
 </ul>
 </dd>
 </dl>
@@ -382,14 +388,14 @@ function computes the Euler equation <strong>residual</strong>:</p>
 </div>
 <p>where <span class="math notranslate nohighlight">\(f\)</span> is the residual that equals zero at optimality, <span class="math notranslate nohighlight">\(s_{t+1}\)</span> is
 the next-period arrival state, and <span class="math notranslate nohighlight">\(m'\)</span> is the pre-decision state.</p>
-<p>The discount factor <span class="math notranslate nohighlight">\(\beta\)</span> is obtained from the <code class="docutils literal notranslate"><span class="pre">BellmanPeriod</span></code> via
+<p>The loss obtains the discount factor <span class="math notranslate nohighlight">\(\beta\)</span> from the <code class="docutils literal notranslate"><span class="pre">BellmanPeriod</span></code> via
 <code class="docutils literal notranslate"><span class="pre">bellman_period.discount_variable</span></code>, so it adapts to the model’s calibration.</p>
 <p><strong>Multi-control support:</strong></p>
-<p>For models with <span class="math notranslate nohighlight">\(J\)</span> control variables, a separate Euler residual is
-computed per control.  The loss sums over all controls:
+<p>For models with <span class="math notranslate nohighlight">\(J\)</span> control variables, the loss computes a separate
+Euler residual per control.  The loss sums over all controls:
 <span class="math notranslate nohighlight">\(L = \sum_j w \cdot f_j^2\)</span>.</p>
 <p><strong>Handling Inequality Constraints (Fischer-Burmeister):</strong></p>
-<p>When <code class="docutils literal notranslate"><span class="pre">constrained=True</span></code>, a control’s declared bounds are turned into a
+<p>When <code class="docutils literal notranslate"><span class="pre">constrained=True</span></code>, the loss turns a control’s declared bounds into a
 smooth complementarity residual via the Fischer-Burmeister function
 (Maliar et al. 2021, equation 25), <span class="math notranslate nohighlight">\(\text{FB}(a, b) = a + b -
 \sqrt{a^2 + b^2 + \varepsilon}\)</span>, which is zero (up to the regularizer
@@ -432,18 +438,18 @@ into the Fischer-Burmeister residual above (default: False).</p></li>
 <dt class="sig sig-object py" id="skagent.loss.StaticRewardLoss">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">skagent.loss.</span></span><span class="sig-name descname"><span class="pre">StaticRewardLoss</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">bellman_period</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">agent</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">other_dr</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#skagent.loss.StaticRewardLoss" title="Link to this definition">¶</a></dt>
 <dd><p>A loss function that computes the negative reward for a block,
-assuming it is executed just once (a non-dynamic model)</p>
+assuming the block executes just once (a non-dynamic model)</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>bellman_period</strong> (<a class="reference internal" href="bellman.html#skagent.bellman.BellmanPeriod" title="skagent.bellman.BellmanPeriod"><em>BellmanPeriod</em></a>) – The period whose reward is maximized.</p></li>
+<li><p><strong>bellman_period</strong> (<a class="reference internal" href="bellman.html#skagent.bellman.BellmanPeriod" title="skagent.bellman.BellmanPeriod"><em>BellmanPeriod</em></a>) – The period whose reward the loss maximizes.</p></li>
 <li><p><strong>other_dr</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em> of </em><em>callable</em><em>, </em><em>optional</em>) – Decision rules for the controls this loss is not training, held fixed.</p></li>
-<li><p><strong>agent</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Whose payoff to maximize: the sum of the reward symbols that agent
-owns. Required on a block whose utilities have more than one owner,
-since without it the loss maximizes the sum of every agent’s reward –
-a planner’s objective, and no player’s. Use
+<li><p><strong>agent</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Whose payoff to maximize: the sum of the reward symbols assigned to
+that agent. Required when the block’s utilities have more than one
+owner, since without it the loss maximizes the sum of every agent’s
+reward, which is a planner’s objective and no player’s. Use
 <a class="reference internal" href="blocks.html#skagent.block.Block.deciding_agent" title="skagent.block.Block.deciding_agent"><code class="xref py py-meth docutils literal notranslate"><span class="pre">skagent.block.Block.deciding_agent()</span></code></a> to read it off the control
-being trained.</p></li>
+this loss trains.</p></li>
 </ul>
 </dd>
 </dl>
@@ -463,8 +469,8 @@ several reward variables has a payoff of all of them, not of one.</p>
 <li><p><strong>states</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a>) – Initial states, symbols to values.</p></li>
 <li><p><strong>shocks</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em>, </em><em>optional</em>) – Shock variable values.</p></li>
 <li><p><strong>parameters</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em>, </em><em>optional</em>) – Calibration parameters (defaults to the period’s calibration).</p></li>
-<li><p><strong>agent</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> or </em><em>None</em><em>, </em><em>optional</em>) – Name of reference agent for rewards. When omitted, every reward symbol
-in the block is summed, which is one agent’s payoff only if the block
+<li><p><strong>agent</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em> or </em><em>None</em><em>, </em><em>optional</em>) – Name of reference agent for rewards. When omitted, the function sums
+every reward symbol in the block, which is one agent’s payoff only if the block
 has one agent; on a block whose utilities have several owners it is the
 sum of their payoffs and no agent’s objective.</p></li>
 </ul>
@@ -557,7 +563,7 @@ sum of their payoffs and no agent’s objective.</p></li>
       
     </aside>
   </div>
-</div><script src="../_static/documentation_options.js?v=a8ab66fd"></script>
+</div><script src="../_static/documentation_options.js?v=e20cb915"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
