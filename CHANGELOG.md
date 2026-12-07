@@ -18,6 +18,11 @@ and this project adheres to
   shock that decision rules can use when choosing actions.
 - `maliar_training_loop` takes `policy_net`, a network to train in place of the
   one it builds, so a rule solved earlier can be the starting point.
+- `BlockPolicyNet` and `BlockValueNet` take `input_transform`, a map from
+  information-set symbols to elementwise functions such as `torch.asinh` that
+  the hidden layers read; bounds still read the raw values. With such a network
+  passed as `policy_net`, `maliar_training_loop` trains the Aiyagari model
+  without a non-finite loss (#372).
 - `aiyagari_calibration` takes a discount factor, `beta`, returned as `DiscFac`,
   so the household problem can be solved as well as simulated.
 - A gallery page for the Aiyagari economy under a fixed savings rule, checking
