@@ -13,9 +13,11 @@ modeler, such as a mean or a variance. The estimate :math:`\hat\theta` minimizes
 where :math:`m(x)` is the moment vector of the observed data, :math:`\tilde x_s`
 is the :math:`s`-th of :math:`S` simulated datasets and :math:`W` is a diagonal
 matrix holding the inverse variance of each moment, measured by simulation at a
-first estimate. This is the simulated method
-of moments of McFadden (1989). It needs only the ability to simulate the model,
-not its likelihood.
+first estimate. A moment that does not vary across simulations is an exact
+restriction of the model, and the fit is made to match it; if no moment varies,
+:math:`W` is the identity. This is the simulated
+method of moments of McFadden (1989). It needs only the ability to simulate the
+model, not its likelihood.
 
 Each simulated dataset uses the same seed at every :math:`\theta` (common random
 numbers), so the criterion changes only because the parameters changed.
@@ -95,9 +97,8 @@ class SMMFit:
 
 def _moment_draws(simulate, moments, theta, n_sims, seed):
     """The moments of each simulated dataset, one row per seed."""
-    return np.array(
-        [moments(simulate(theta, seed + s)) for s in range(n_sims)], dtype=float
-    )
+    draws = [moments(simulate(theta, seed + s)) for s in range(n_sims)]
+    return np.asarray(draws, dtype=float).reshape(n_sims, -1)
 
 
 def simulated_moments(simulate, moments, theta, n_sims=20, seed=0):
@@ -175,7 +176,8 @@ def fit_smm(
     Raises
     ------
     ValueError
-        If there are fewer moments than free parameters.
+        If there are fewer moments than free parameters, if the data's moments
+        are not finite, or if ``n_sims < 1`` or ``omega_sims < 2``.
     KeyError
         If *bounds* names a parameter that is not free.
 
@@ -183,10 +185,17 @@ def fit_smm(
     -----
     WeakIdentificationWarning
         If the moments cannot tell the free parameters apart.
+    UserWarning
+        If some moments do not vary across simulations. They are treated as
+        exact restrictions that the fit must match.
     """
+    if n_sims < 1 or omega_sims < 2:
+        raise ValueError("n_sims must be at least 1 and omega_sims at least 2.")
     names = list(free)
     start = np.array([free[name] for name in names], dtype=float)
     data_moments = np.atleast_1d(np.asarray(moments(data), dtype=float))
+    if not np.all(np.isfinite(data_moments)):
+        raise ValueError(f"The data's moments are not all finite: {data_moments}")
     if data_moments.size < len(names):
         raise ValueError(
             f"{data_moments.size} moments cannot identify {len(names)} parameters."
@@ -201,18 +210,40 @@ def fit_smm(
     def model_moments(x):
         return simulated_moments(simulate, moments, dict(zip(names, x)), n_sims, seed)
 
-    def moment_covariance(x):
+    def moment_draws_at(x):
         # Separate seeds: the fit is tuned to its own draws, so their spread
         # would understate the noise.
-        draws = _moment_draws(
+        return _moment_draws(
             simulate, moments, dict(zip(names, x)), omega_sims, seed + n_sims
         )
-        return np.atleast_2d(np.cov(draws, rowvar=False))
 
-    def weights_at(x):
+    def moment_covariance(x):
+        return np.atleast_2d(np.cov(moment_draws_at(x), rowvar=False))
+
+    def weights_at(x, warn=False):
         # Weight each moment by the inverse of its variance, so moments on large
         # scales do not dominate the criterion.
-        return np.diag(1.0 / np.maximum(np.diag(moment_covariance(x)), 1e-12))
+        draws = moment_draws_at(x)
+        spread = draws.std(axis=0)
+        # A moment whose spread across simulations is negligible next to its
+        # own size is an exact restriction of the model, such as a price set by
+        # a formula. Its variance cannot be inverted, so it gets 1e12 times the
+        # weight of the least noisy other moment: the fit must match it.
+        exact = spread <= 1e-12 * np.abs(draws.mean(axis=0))
+        if warn and exact.any():
+            warnings.warn(
+                f"Moments {np.flatnonzero(exact).tolist()} do not vary across "
+                "simulations. They are treated as exact restrictions that the fit "
+                "must match.",
+                stacklevel=3,
+            )
+        if exact.all():
+            # No moment has noise to weigh it by, so all count equally.
+            return np.eye(len(spread))
+        weights = np.zeros(len(spread))
+        weights[~exact] = 1.0 / spread[~exact] ** 2
+        weights[exact] = 1e12 * weights[~exact].max()
+        return np.diag(weights)
 
     def criterion(x, W):
         e = model_moments(x) - data_moments
@@ -229,7 +260,7 @@ def fit_smm(
     # they would make the estimate depend on the guess, so they are measured
     # again at a first estimate and the search is repeated from there.
     result = search(start, weights_at(start))
-    W = weights_at(result.x)
+    W = weights_at(result.x, warn=True)
     result = search(result.x, W)
     estimate = result.x
 

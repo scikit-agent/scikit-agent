@@ -7,32 +7,33 @@ parameters from data.
 
 The estimator chooses the parameter values under which the model, simulated
 forward, reproduces chosen statistics of the observed data. It needs no
-likelihood. See {mod}`skagent.smm` for the criterion, the standard errors and
-the limits.
+likelihood. See {mod}`skagent.estimation` for the criterion, the standard errors
+and the limits.
 
 ```{eval-rst}
-.. autofunction:: skagent.smm.fit_smm
+.. autofunction:: skagent.estimation.fit_smm
 
-.. autoclass:: skagent.smm.SMMFit
+.. autoclass:: skagent.estimation.SMMFit
    :members:
 
-.. autofunction:: skagent.smm.simulated_moments
+.. autofunction:: skagent.estimation.simulated_moments
 
-.. autoclass:: skagent.smm.WeakIdentificationWarning
+.. autoclass:: skagent.estimation.WeakIdentificationWarning
 ```
 
 ## Example Usage
 
 Estimating the demand intercept and slope of the Cournot market from observed
-prices and quantities. Each firm's best response depends on the demand
-parameters, so `simulate` rebuilds the decision rule for every proposed value.
+prices and quantities. The firms follow the library's competitive rule,
+`(A - c) / (2b)`, which reads the demand parameters, so `simulate` rebuilds the
+rule for every proposed value.
 
 ```python
 import numpy as np
 
 from skagent.models import cournot
 from skagent.simulation.monte_carlo import Simulator
-from skagent.smm import fit_smm
+from skagent.estimation import fit_smm
 
 calibration = cournot.heterogeneous_calibration(size=50)
 

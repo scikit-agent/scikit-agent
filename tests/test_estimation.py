@@ -1,9 +1,11 @@
+import warnings
+
 import numpy as np
 import pytest
 
 from skagent.models import cournot
 from skagent.simulation.monte_carlo import Simulator
-from skagent.smm import WeakIdentificationWarning, fit_smm, simulated_moments
+from skagent.estimation import WeakIdentificationWarning, fit_smm, simulated_moments
 
 # A linear model, y = a + b x + s e, whose moments are known in closed form:
 # E[y] = a, Cov(x, y) = b and Var(y) = b^2 + s^2.
@@ -125,6 +127,114 @@ def test_bounds_on_a_parameter_that_is_not_free_is_an_error():
         )
 
 
+def with_exact_price(theta, seed):
+    # A price set by formula: it equals a in every simulation.
+    data = linear_simulate(theta, seed)
+    data["price"] = np.full(N, theta["a"])
+    return data
+
+
+def test_a_moment_with_no_noise_is_matched_exactly_and_warns():
+    def moments(data):
+        return np.append(linear_moments(data), data["price"].mean())
+
+    with pytest.warns(UserWarning, match="do not vary across simulations"):
+        fit = fit_smm(
+            with_exact_price,
+            moments,
+            with_exact_price(TRUTH, seed=10_000),
+            free={"a": 0.0, "b": 1.0, "s": 1.0},
+            bounds={"s": (0.01, None)},
+        )
+    assert fit.params["a"] == pytest.approx(TRUTH["a"], abs=1e-4)
+
+
+def test_a_model_with_no_noise_is_fit_exactly():
+    def moments(data):
+        return np.array([data["price"].mean()])
+
+    with pytest.warns(UserWarning, match="do not vary across simulations"):
+        fit = fit_smm(
+            lambda theta, seed: with_exact_price({**TRUTH, **theta}, seed),
+            moments,
+            with_exact_price(TRUTH, seed=1),
+            free={"a": 0.0},
+        )
+    assert fit.params["a"] == pytest.approx(TRUTH["a"], abs=1e-4)
+    assert fit.std_errors["a"] == pytest.approx(0.0, abs=1e-9)
+
+
+@pytest.mark.oracle
+def test_95_percent_intervals_cover_the_truth_95_percent_of_the_time():
+    datasets = 100
+    covered = dict.fromkeys(TRUTH, 0)
+    for r in range(datasets):
+        fit = fit_smm(
+            linear_simulate,
+            linear_moments,
+            linear_simulate(TRUTH, seed=50_000 + r),
+            free={"a": 0.0, "b": 1.0, "s": 1.0},
+            bounds={"s": (0.01, None)},
+        )
+        for name, value in TRUTH.items():
+            covered[name] += abs(fit.params[name] - value) < 1.96 * fit.std_errors[name]
+    # With 100 datasets the coverage of a correct interval has standard
+    # deviation about 2 points, so 88% is three below 95%.
+    for name, count in covered.items():
+        assert count / datasets >= 0.88, (name, count)
+
+
+def test_moments_on_very_different_scales_are_not_mistaken_for_exact(linear_fit):
+    def moments(data):
+        return linear_moments(data) * [1e-8, 1.0, 1e8]
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fit = fit_smm(
+            linear_simulate,
+            moments,
+            linear_simulate(TRUTH, seed=10_000),
+            free={"a": 0.0, "b": 1.0, "s": 1.0},
+            bounds={"s": (0.01, None)},
+        )
+    for name in TRUTH:
+        assert fit.params[name] == pytest.approx(linear_fit.params[name], abs=1e-3)
+
+
+def test_a_single_scalar_moment_is_accepted():
+    def simulate(theta, seed):
+        return linear_simulate({**TRUTH, **theta}, seed)
+
+    fit = fit_smm(
+        simulate,
+        lambda data: data["y"].mean(),
+        linear_simulate(TRUTH, seed=10_000),
+        free={"a": 0.0},
+    )
+    assert abs(fit.params["a"] - 1.0) < 3 * fit.std_errors["a"]
+
+
+def test_missing_values_in_the_data_are_an_error():
+    data = linear_simulate(TRUTH, seed=1)
+    data["y"][0] = np.nan
+    with pytest.raises(ValueError, match="not all finite"):
+        fit_smm(
+            linear_simulate, linear_moments, data, free={"a": 0.0, "b": 1.0, "s": 1.0}
+        )
+
+
+@pytest.mark.parametrize("counts", [{"n_sims": 0}, {"omega_sims": 1}])
+def test_too_few_simulations_is_an_error(counts):
+    with pytest.raises(ValueError, match="at least"):
+        fit_smm(
+            linear_simulate,
+            linear_moments,
+            linear_simulate(TRUTH, seed=1),
+            free={"a": 0.0, "b": 1.0, "s": 1.0},
+            **counts,
+        )
+
+
 def test_fewer_moments_than_parameters_is_an_error():
     with pytest.raises(ValueError, match="cannot identify"):
         fit_smm(
@@ -140,8 +250,8 @@ def test_estimates_cournot_demand_from_prices_and_quantities():
 
     def simulate(theta, seed):
         A, b = theta["A"], theta["b"]
-        # Each firm's best response depends on the demand parameters, so the
-        # decision rule is rebuilt for every proposed value.
+        # The library's competitive rule, (A - c) / (2b), reads the demand
+        # parameters, so it is rebuilt for every proposed value.
         rule = {"q": lambda c: (A - c) / (2 * b)}
         simulator = Simulator(
             {**calibration, **theta},
