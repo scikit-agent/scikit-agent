@@ -1152,7 +1152,10 @@ class TestDerivativesThroughAnAggregate:
 
     def test_the_euler_residual_refuses_the_return_through_capital(self):
         period, states, shocks = self.aiyagari()
-        with pytest.raises(ValueError, match=r"'z' depends on 'a' through \['K'\]"):
+        with pytest.raises(
+            ValueError,
+            match=r"'z' depends on 'a' through \['K'\].*\['household'\], the batch axis",
+        ):
             bellman.estimate_euler_residual(
                 period, {"c": lambda z: 0.8 * z}, states, shocks, period.calibration
             )
@@ -1227,4 +1230,44 @@ class TestDerivativesThroughAnAggregate:
         with pytest.raises(ValueError, match=r"'z' depends on 'y' through \['Theta'\]"):
             period.grad_pre_state_function(
                 tracked, wrt=tracked, shocks={"eps": shocks["eps_0"]}
+            )
+
+
+class TestTheBatchIsOnePopulation:
+    """On a block that averages over a class, the batch is that class's instances."""
+
+    def period(self, **calibration):
+        from skagent.models import aiyagari
+
+        return bellman.BellmanPeriod(aiyagari.aiyagari_block, "DiscFac", calibration)
+
+    def calibration(self):
+        from skagent.models import aiyagari
+
+        return aiyagari.aiyagari_calibration(size=16)
+
+    @pytest.mark.parametrize(
+        "shape", [(8,), (2, 16)], ids=["fewer-households", "two-economies"]
+    )
+    def test_a_batch_that_is_not_one_population_is_refused(self, shape):
+        period = self.period(**self.calibration())
+        states = {"a": torch.full(shape, 5.0, dtype=torch.float64)}
+        theta = torch.ones(shape, dtype=torch.float64)
+
+        with pytest.raises(ValueError, match=r"its 16 instances.*'a'"):
+            period.post_function(
+                states, {"c": 0.5 * states["a"]}, shocks={"theta": theta}
+            )
+
+    def test_a_class_without_a_size_is_refused(self):
+        calibration = self.calibration()
+        del calibration["household"]
+        period = self.period(**calibration)
+        states = {"a": torch.full((16,), 5.0, dtype=torch.float64)}
+
+        with pytest.raises(
+            ValueError, match="no integer size for it under 'household'"
+        ):
+            period.compute_pre_state(
+                "c", states, shocks={"theta": torch.ones(16, dtype=torch.float64)}
             )
