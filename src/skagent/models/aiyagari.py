@@ -133,10 +133,9 @@ References
        659-684. https://doi.org/10.2307/2118417
 """
 
-import numpy as np
-
 from skagent.block import Control, DBlock, Entity, RBlock
 from skagent.distributions import MeanOneLogNormal
+from skagent.models._backend import log
 
 CAPITAL_SHARE = 0.36
 """Capital's share of output, the exponent on capital in the production function."""
@@ -167,7 +166,7 @@ household_block = DBlock(
         "c": Control(
             ["z"], lower_bound=0.0, upper_bound=lambda z: z, agent="household"
         ),
-        "u": lambda c, CRRA: np.log(c) if CRRA == 1 else c ** (1 - CRRA) / (1 - CRRA),
+        "u": lambda c, CRRA: log(c) if CRRA == 1 else c ** (1 - CRRA) / (1 - CRRA),
         # End-of-period assets, and next period's arrival value for the same
         # symbol. A tick block would only rename it, so there is none.
         "a": lambda z, c: z - c,

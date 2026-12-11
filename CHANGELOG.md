@@ -76,6 +76,11 @@ and this project adheres to
 
 ### Fixed
 
+- `skagent.models.aiyagari` and `skagent.models.krusell_smith` evaluate on torch
+  tensors that require grad. Their `np.exp` and `np.log` raised there, so
+  Krusell-Smith's Euler residual could not be computed, nor Aiyagari's under log
+  utility.
+
 - `estimate_euler_residual`, and so `EulerEquationLoss`, differentiates each
   control's residual against its deciding agent's payoff. Before, every control
   used the sum of all rewards, or the given `agent`'s, even another agent's
