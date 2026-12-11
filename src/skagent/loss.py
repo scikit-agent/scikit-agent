@@ -172,6 +172,13 @@ class StaticRewardLoss(CustomLoss):
         reward, which is a planner's objective and no player's. Use
         :meth:`skagent.block.Block.deciding_agent` to read it off the control
         this loss trains.
+
+    Notes
+    -----
+    On a block with an entity class, the reward is also summed over the class's
+    instances, and its gradient runs through every aggregate of them. The loss
+    then maximizes the instances' total reward under one shared rule, which is
+    the planner's choice, even when the reward has a single owner.
     """
 
     def __init__(self, bellman_period, *, agent=None, other_dr=None):
@@ -196,6 +203,13 @@ class EstimatedDiscountedLifetimeRewardLoss:
         utilities have more than one owner, since without it the loss maximizes
         the sum of every agent's reward, which is a planner's objective and no
         player's.
+
+    Notes
+    -----
+    On a block with an entity class, the reward is also summed over the class's
+    instances, and its gradient runs through every aggregate of them. The loss
+    then maximizes the instances' total reward under one shared rule, which is
+    the planner's choice, even when the reward has a single owner.
     """
 
     def __init__(self, bellman_period, *, big_t, agent=None):
