@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+import torch
 
 import skagent.models.aiyagari as aiyagari
 from skagent.simulation.monte_carlo import Simulator
@@ -158,3 +159,25 @@ class TestTheTiming:
     def test_the_households_are_a_population_and_the_market_is_not(self):
         assert aiyagari.aiyagari_block.agent_populations() == {"household": "household"}
         assert set(aiyagari.aiyagari_block.entities()) == {"household"}
+
+
+class TestTheTorchPath:
+    def test_log_utility_agrees_with_numpy_and_differentiates(self):
+        rng = np.random.default_rng(0)
+        n = 50
+        assets = rng.uniform(1, 9, n)
+        theta = rng.lognormal(-0.045, 0.3, n)
+        calibration = aiyagari.aiyagari_calibration(size=n, crra=1.0)
+        rule = {"c": lambda z: 0.8 * z}
+
+        expected = aiyagari.aiyagari_block.transition(
+            calibration | {"a": assets, "theta": theta}, rule
+        )
+        a = torch.tensor(assets, dtype=torch.float64, requires_grad=True)
+        got = aiyagari.aiyagari_block.transition(
+            calibration | {"a": a, "theta": torch.tensor(theta)}, rule
+        )
+
+        assert got["u"].detach().numpy() == pytest.approx(expected["u"])
+        (gradient,) = torch.autograd.grad(got["u"].sum(), a)
+        assert torch.isfinite(gradient).all()

@@ -129,6 +129,7 @@ import numpy as np
 
 from skagent.block import Control, DBlock, Entity, RBlock
 from skagent.distributions import Normal
+from skagent.models._backend import exp, log
 
 CAPITAL_SHARE = 0.36
 """Capital's share of output, the exponent on capital in the production function."""
@@ -155,9 +156,9 @@ market_block = DBlock(
     dynamics={
         # Both read out of the household class, so these are the model's crossings.
         "K": lambda a: a.mean(),
-        "Theta": lambda y: np.exp(y).mean(),
-        "R": lambda Z, K, alpha, delta: np.exp(Z) * alpha * K ** (alpha - 1) - delta,
-        "W": lambda Z, K, alpha: np.exp(Z) * (1 - alpha) * K**alpha,
+        "Theta": lambda y: exp(y).mean(),
+        "R": lambda Z, K, alpha, delta: exp(Z) * alpha * K ** (alpha - 1) - delta,
+        "W": lambda Z, K, alpha: exp(Z) * (1 - alpha) * K**alpha,
     },
 )
 """Capital and the endowment's scale as averages over the households, and the prices."""
@@ -165,7 +166,7 @@ market_block = DBlock(
 household_block = DBlock(
     name="household",
     dynamics={
-        "theta": lambda y, Theta: np.exp(y) / Theta,
+        "theta": lambda y, Theta: exp(y) / Theta,
         "w": lambda theta, W, R, a: theta * W + (1 + R) * a,
         "c": Control(
             ["w", "y", "K", "Z"],
@@ -173,7 +174,7 @@ household_block = DBlock(
             upper_bound=lambda w: w,
             agent="household",
         ),
-        "u": lambda c, CRRA: np.log(c) if CRRA == 1 else c ** (1 - CRRA) / (1 - CRRA),
+        "u": lambda c, CRRA: log(c) if CRRA == 1 else c ** (1 - CRRA) / (1 - CRRA),
         # End-of-period assets, and next period's arrival value for the same
         # symbol. A tick block would only rename it, so there is none.
         "a": lambda w, c: w - c,
