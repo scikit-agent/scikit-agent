@@ -13,13 +13,12 @@ It then redraws its own training states by simulating the model forward, so the
 network keeps being retrained on the region the model actually visits rather
 than on whatever region a fixed grid happened to cover.
 
-The method is also model-based, and that separates it from the
-reinforcement-learning approaches described in {doc}`algorithms`. An RL
-algorithm such as PPO treats the model as a black box, learning only from
-rewards it observes by interacting with it. The Maliar method reads the model's
-equations directly and differentiates them, so what it drives to zero is the
-model's own optimality condition rather than a return estimated from sampled
-experience.
+The method is also model-based, unlike the reinforcement-learning approaches
+described in {doc}`algorithms`. An RL algorithm such as PPO treats the model as
+a black box, learning only from rewards it observes by interacting with it.
+Under the Maliar method, scikit-agent differentiates the model's equations
+directly, so what it drives to zero is the model's own optimality condition
+rather than a return estimated from sampled experience.
 
 This page explains what the method minimizes, the two residual losses
 scikit-agent provides, and how to run the training loop.
@@ -64,10 +63,10 @@ $$
 \mathbb{E}[f_a\, f_b] = \mathbb{E}[f_a]\,\mathbb{E}[f_b] = (\mathbb{E}[f])^2,
 $$
 
-which is the target on the nose, with no variance term riding along.
-scikit-agent calls this the "all-in-one" operator. In a deterministic model the
-two draws coincide, the product reduces to $f^2$, and nothing is lost, since
-there is no sampling noise to be fooled by in the first place.
+which is exactly the target, with no added variance term. scikit-agent calls
+this the "all-in-one" operator. In a deterministic model the two draws coincide,
+the product reduces to $f^2$, and nothing is lost, since there is no sampling
+noise to be fooled by in the first place.
 
 One piece of mechanics is easy to misread. The training grid does carry two
 copies of every shock, so a shock `psi` appears as `psi_0` and `psi_1`, and
@@ -87,10 +86,10 @@ optimality condition the residual $f$ encodes.
 The Euler loss, {py:class}`~skagent.loss.EulerEquationLoss`, encodes the
 first-order condition of the Bellman equation, which ties marginal rewards in
 adjacent periods together. It applies to any block, not just consumption models,
-so it is worth seeing in the general form the solver actually differentiates.
-Let $u$ be the period reward, $x_t$ a control, $s_{t+1}$ the next-period arrival
-states, $m'$ the pre-decision states, and $\beta$ the discount factor (read from
-the model's discount variable). The residual is
+and the solver uses the general form given here. Let $u$ be the period reward,
+$x_t$ a control, $s_{t+1}$ the next-period arrival states, $m'$ the pre-decision
+states, and $\beta$ the discount factor (read from the model's discount
+variable). The residual is
 
 $$
 f = u'(x_t) + \beta\, u'(x_{t+1}) \sum_s
@@ -117,8 +116,8 @@ marginal utility today set against discounted marginal utility tomorrow.
 
 A first-order condition constrains the _slope_ of the policy, how the control
 responds to the state, but leaves its overall _level_ unpinned. Training on the
-Euler residual alone can therefore learn a policy of the right shape sitting at
-the wrong height. The loss needs only a decision rule, so it pairs with a
+Euler residual alone can therefore learn a policy of the right shape at the
+wrong height. The loss needs only a decision rule, so it pairs with a
 policy-only network, {py:class}`~skagent.ann.BlockPolicyNet`.
 
 ### The Bellman Loss
@@ -147,10 +146,9 @@ a policy head and a value head that one optimizer trains together.
 | Pairs with                | `BlockPolicyNet`    | `BlockPolicyValueNet` |
 | Identifies                | slope only          | slope and level       |
 
-Reach for the Euler loss when it is lighter to set up and the policy's level is
-pinned some other way; reach for the Bellman loss when the level itself must be
-correct, as when validating a trained policy against a known closed-form
-solution.
+Use the Euler loss when it is lighter to set up and something else fixes the
+policy's level; use the Bellman loss when the level itself must be correct, as
+when validating a trained policy against a known closed-form solution.
 
 ## Running the Training Loop
 
@@ -188,18 +186,18 @@ One of these arguments is fixed by the method and the rest are genuinely tuned,
 which is a useful distinction when a run misbehaves.
 
 `shock_copies` is the fixed one. It sets how many independent realizations of
-each shock the training grid carries, named `psi_0`, `psi_1`, and so on. Both
-losses shipped with scikit-agent are two-period residuals, comparing period $t$
-against period $t+1$, so both require exactly the two copies that
-`shock_copies=2` supplies. In a model with shocks, passing fewer raises a
-`KeyError` naming the shock keys it could not find. This is not a knob that
-trades accuracy against cost. Raising it above 2 just draws shocks the loss
-never reads, and the extra next-period draw behind the all-in-one product is
-generated inside the loss rather than requested here. A custom loss spanning
-more periods would state its own requirement.
+each shock go into the training grid, named `psi_0`, `psi_1`, and so on. Both
+losses in scikit-agent are two-period residuals, comparing period $t$ against
+period $t+1$, so both require exactly the two copies that `shock_copies=2`
+supplies. In a model with shocks, passing fewer raises a `KeyError` naming the
+shock keys it could not find. This is not a knob that trades accuracy against
+cost. Raising it above 2 just draws shocks unused by either loss, and the extra
+next-period draw behind the all-in-one product is generated inside the loss
+rather than requested here. A custom loss spanning more periods would state its
+own requirement.
 
 The remaining arguments are ordinary training knobs. Start each one small,
-confirm the model is wired up correctly, and scale up from there:
+confirm the model is set up correctly, and scale up from there:
 
 - `network_width` is the hidden-layer width, and it sets how much curvature the
   policy can represent. Widen it when the learned rule looks flatter than the
@@ -214,6 +212,25 @@ confirm the model is wired up correctly, and scale up from there:
   proportionate cost.
 - `epochs_per_iteration` and `lr` are the inner gradient-descent budget and step
   size, and behave as they do in any other network training loop.
+
+To train a network you built yourself, pass it as `policy_net`; the loop trains
+it in place and ignores `network_width`. Building the network yourself is also
+how to rescale an input that spans orders of magnitude, for example wealth in a
+heterogeneous-agent model. On the raw input a saturated output can round a
+control to its bound, and the loss turns non-finite. The `input_transform`
+argument of {py:class}`~skagent.ann.BlockPolicyNet` maps an information-set
+symbol to an elementwise function, such as `torch.asinh`, that the hidden layers
+read in place of the raw value; the control's bounds still read the raw value.
+
+```python
+import torch
+from skagent.ann import BlockPolicyNet
+
+net = BlockPolicyNet(bp, width=32, input_transform={"m": torch.asinh})
+policy, states = maliar.maliar_training_loop(
+    bp, euler_loss, states_0, calibration, policy_net=net
+)
+```
 
 Because {py:func}`~skagent.algos.maliar.maliar_training_loop` builds a
 policy-only network internally, it pairs naturally with the Euler loss. To train
