@@ -76,6 +76,19 @@ and this project adheres to
 
 ### Fixed
 
+- On a block with an equation that reduces over an entity class, `BellmanPeriod`
+  reads its batch as one population of that class and refuses values that are
+  not: a symbol of the class must have one entry per instance, with the class's
+  size in the calibration. Before, any batch was silently taken as the
+  population, including several economies stacked together.
+
+- `BellmanPeriod`'s gradients, and so `estimate_euler_residual`,
+  `estimate_bellman_foc_residual` and the losses built on them, refuse a
+  derivative that runs through an equation reducing over an entity class, such
+  as `K = a.mean()`. Taken per sample, it returned the sum of every instance's
+  effect on the aggregate, which is no solution concept. The Euler residual now
+  differentiates only through the arrival states its control reaches.
+
 - `estimate_euler_residual`, and so `EulerEquationLoss`, differentiates each
   control's residual against its deciding agent's payoff. Before, every control
   used the sum of all rewards, or the given `agent`'s, even another agent's

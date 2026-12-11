@@ -40,10 +40,38 @@ import numpy as np
 import torch
 
 from skagent.ground import GroundedBlock
+from skagent.rule import extract_dependencies
 from skagent.utils import any_nan, compute_gradients_for_tensors, tracked
 
 if TYPE_CHECKING:
     from skagent.block import Block
+
+
+def _populations(block: Block) -> dict[str, tuple[frozenset[str], list[str]]]:
+    """The entity classes a batch must be one population of.
+
+    Maps each class that an equation reduces over to the class's symbols and
+    the equations that reduce over it. Empty for a block built by
+    :func:`~skagent.solver.project_nash`, whose join places the entity axis
+    after the sample axis.
+    """
+    from skagent.block import is_synthesized
+
+    if any(is_synthesized(eq) for eq in block.get_dynamics().values()):
+        return {}
+    reducers: dict[str, list[str]] = {}
+    for sym, entries in block.crossings().items():
+        for _, reduced, _ in entries:
+            for name in reduced:
+                reducers.setdefault(name, []).append(sym)
+    signatures = block.signatures()
+    return {
+        name: (
+            frozenset(s for s, sig in signatures.items() if name in sig),
+            sorted(set(syms)),
+        )
+        for name, syms in reducers.items()
+    }
 
 
 class BellmanPeriod(GroundedBlock):
@@ -87,6 +115,13 @@ class BellmanPeriod(GroundedBlock):
 
     Notes
     -----
+    On a block with an equation that reduces over an entity class, as
+    ``K = a.mean()`` does, the batch is one population of that class: each
+    value of a symbol of the class has one entry per instance, and the class's
+    size is read from the calibration under the class's name. A block built by
+    :func:`~skagent.solver.project_nash` is not read this way, since its join
+    places the entity axis after the sample axis.
+
     Future versions may introduce an abstract base class to support different
     block types beyond DBlock/RBlock.
     """
@@ -104,6 +139,46 @@ class BellmanPeriod(GroundedBlock):
         super().__init__(block, calibration, rng=rng)
         self.discount_variable = discount_variable
         self.arrival_states = self.block.get_arrival_states(calibration)
+        self._populations = _populations(self.block)
+
+    def _require_one_population(self, vals: Mapping[str, Any]) -> None:
+        """Refuse values that are not one population of the class reduced over.
+
+        Raises
+        ------
+        ValueError
+            If the block reduces over more than one entity class, if the values
+            give no integer size for the class, or if a symbol of the class has
+            a value whose shape is not one entry per instance.
+        """
+        if not self._populations:
+            return
+        if len(self._populations) > 1:
+            raise ValueError(
+                f"this block reduces over the entity classes "
+                f"{sorted(self._populations)}, and a batch here is one population "
+                f"of one class"
+            )
+        ((name, (symbols, reducers)),) = self._populations.items()
+        size = vals.get(name)
+        if isinstance(size, bool) or not isinstance(size, (int, np.integer)):
+            raise ValueError(
+                f"{reducers} reduce over the entity class {name!r}, so a batch "
+                f"here is one population of it, and the calibration gives no "
+                f"integer size for it under {name!r} (got {size!r})"
+            )
+        wrong = {
+            sym: tuple(np.shape(vals[sym]))
+            for sym in sorted(symbols & vals.keys())
+            if np.ndim(vals[sym]) > 0 and tuple(np.shape(vals[sym])) != (size,)
+        }
+        if wrong:
+            raise ValueError(
+                f"{reducers} reduce over the entity class {name!r}, so a batch "
+                f"here is one population of its {size} instances, and each value "
+                f"of a symbol of the class has shape ({size},). These do not: "
+                f"{wrong}."
+            )
 
     def with_calibration(self, values: Mapping[str, Any]) -> BellmanPeriod:
         """A copy of this period with *values* merged over its calibration.
@@ -116,6 +191,95 @@ class BellmanPeriod(GroundedBlock):
         other = super().with_calibration(values)
         other.arrival_states = other.block.get_arrival_states(other.calibration)
         return other
+
+    def _walk(
+        self, variables: Iterable[str], until: str | None = None
+    ) -> tuple[dict[str, bool], dict[str, frozenset[str]]]:
+        """Which symbols depend on *variables*, and through which crossings.
+
+        Follows the period's equations in order, holding a control among
+        *variables* at its given value and stopping before *until*. Returns,
+        for each symbol, whether it depends on *variables*, and the equations
+        reducing over an entity class that the dependence passes through.
+        """
+        key = (frozenset(variables), until)
+        walks = self.__dict__.setdefault("_walks", {})
+        if key in walks:
+            return walks[key]
+        crossings = self.block.crossings()
+        controls = self.block.get_controls()
+        reaches = dict.fromkeys(key[0], True)
+        through: dict[str, frozenset[str]] = {}
+        for sym, rule in self.block.get_dynamics().items():
+            if sym == until:
+                break
+            if sym in key[0] and sym in controls:
+                continue
+            args = extract_dependencies(rule)
+            reaches[sym] = any(reaches.get(arg, False) for arg in args)
+            via = frozenset().union(*(through.get(arg, frozenset()) for arg in args))
+            if any(reaches.get(arg, False) for arg, _, _ in crossings.get(sym, ())):
+                via |= {sym}
+            through[sym] = via
+        walks[key] = (reaches, through)
+        return walks[key]
+
+    def _require_per_sample(
+        self,
+        variables: Iterable[str],
+        targets: Iterable[str],
+        until: str | None = None,
+    ) -> None:
+        """Refuse a batched derivative that would sum over a population.
+
+        A batched derivative is per sample only when each sample's target
+        depends on that sample's variable alone. An equation that reduces over
+        an entity class, as ``K = a.mean()`` does, makes every instance's
+        target depend on every instance's variable.
+
+        Raises
+        ------
+        ValueError
+            If a target depends on a variable through such an equation.
+        """
+        targets = list(targets)
+        found = []
+        for variable in sorted(variables):
+            _, through = self._walk([variable], until)
+            found += [
+                (t, variable, sorted(through[t])) for t in targets if through.get(t)
+            ]
+        if not found:
+            return
+        crossings = self.block.crossings()
+        classes = sorted(
+            frozenset().union(
+                *(
+                    reduced
+                    for _, _, crossed in found
+                    for sym in crossed
+                    for _, reduced, _ in crossings[sym]
+                )
+            )
+        )
+        paths = "; ".join(
+            f"{t!r} depends on {v!r} through {crossed}" for t, v, crossed in found
+        )
+        axis = (
+            ", the batch axis on this block"
+            if set(classes) <= self._populations.keys()
+            else ""
+        )
+        raise ValueError(
+            f"{paths}, which reduce over the entity class {classes}{axis}. Taken "
+            f"per sample, such a derivative is the sum of every instance's effect "
+            f"on the aggregate rather than any one instance's, so it is refused."
+        )
+
+    def _arrival_states_reached(self, control_sym: str) -> list[str]:
+        """The next-period arrival states that depend on *control_sym*."""
+        reaches, _ = self._walk([control_sym])
+        return [s for s in self.arrival_states if reaches.get(s, False)]
 
     def _resolve_inputs(
         self,
@@ -199,6 +363,7 @@ class BellmanPeriod(GroundedBlock):
         iset = self.block.dynamics[control_sym].iset
         shocks, _, params = self._resolve_inputs(shocks, None, parameters)
         vals = params | states | shocks
+        self._require_one_population(vals)
 
         if all(isym in vals for isym in iset):
             return {isym: vals[isym] for isym in iset}
@@ -365,6 +530,7 @@ class BellmanPeriod(GroundedBlock):
         )
 
         vals = parameters | states | shocks
+        self._require_one_population(vals)
         post = self.block.transition(vals, decision_rules)
         return {sym: post[sym] for sym in decision_rules}
 
@@ -449,6 +615,7 @@ class BellmanPeriod(GroundedBlock):
         )
 
         vals = parameters | states | shocks | controls
+        self._require_one_population(vals)
         post = self.block.transition(vals, decision_rules, fix=list(controls.keys()))
         return post
 
@@ -498,7 +665,15 @@ class BellmanPeriod(GroundedBlock):
             Nested dictionary of gradients for each symbol and variable:
             {symbol: {var_name: gradient}}. The gradient is a zero tensor
             when the symbol does not depend on the variable.
+
+        Raises
+        ------
+        ValueError
+            If a symbol depends on a variable through an equation that reduces
+            over an entity class, where a per-sample derivative does not exist.
         """
+        symbols = list(symbols)
+        self._require_per_sample(wrt, symbols)
         post = self.post_function(
             states,
             controls,
@@ -675,6 +850,13 @@ class BellmanPeriod(GroundedBlock):
             {pre_state_var: {state_sym: gradient}}. The gradient is a zero
             tensor when the pre-state variable does not depend on the
             arrival state.
+
+        Raises
+        ------
+        ValueError
+            If a pre-state variable depends on an arrival state in *wrt*
+            through an equation that reduces over an entity class, where a
+            per-sample derivative does not exist.
         """
         # Get the control's pre-state variables (stored as iset in the Control)
         if control_sym is None:
@@ -694,6 +876,7 @@ class BellmanPeriod(GroundedBlock):
                 "variables the control depends on."
             )
 
+        self._require_per_sample(wrt, control_rule.iset, until=control_sym)
         pre_state_values = self.compute_pre_state(
             control_sym, states, shocks=shocks, parameters=parameters
         )
@@ -1170,12 +1353,14 @@ def _euler_residual_single_control(
         for state_sym in bellman_period.arrival_states
     }
 
-    # Pre-state gradients: ∂m'/∂s' (envelope condition).
+    # Pre-state gradients: ∂m'/∂s' (envelope condition), only for the arrival
+    # states the control reaches, since the others enter with ∂s'/∂c = 0.
     states_t1_grad = {sym: tracked(s) for sym, s in states_t_plus_1.items()}
+    reached = bellman_period._arrival_states_reached(control_sym)
 
     pre_state_gradients = bellman_period.grad_pre_state_function(
         states_t1_grad,
-        wrt=states_t1_grad,
+        wrt={sym: states_t1_grad[sym] for sym in reached},
         shocks=shocks_t_plus_1,
         parameters=parameters,
         control_sym=control_sym,
@@ -1250,6 +1435,13 @@ def estimate_euler_residual(
     -------
     dict[str, torch.Tensor]
         Mapping from each control symbol to its Euler residual tensor.
+
+    Raises
+    ------
+    ValueError
+        If the return factor runs through an equation that reduces over an
+        entity class, as on a block whose prices are an average of its
+        households' assets: a per-sample derivative does not exist there.
     """
     shocks_t, shocks_t_plus_1 = _extract_period_shocks(bellman_period, shocks)
 
@@ -1356,6 +1548,14 @@ def estimate_bellman_foc_residual(
     -------
     dict[str, torch.Tensor]
         Mapping from each control symbol to its FOC residual tensor.
+
+    Raises
+    ------
+    ValueError
+        If the marginal reward, the transition, or the control's information
+        set at t+1, which the value function reads, depends on the control or
+        on the arrival states through an equation that reduces over an entity
+        class: a per-sample derivative does not exist there.
     """
     shocks_t, shocks_t_plus_1 = _extract_period_shocks(bellman_period, shocks)
     reward_syms = bellman_period.get_reward_syms(agent)
@@ -1365,6 +1565,13 @@ def estimate_bellman_foc_residual(
     )
     residuals = {}
     for control_sym in controls_t:
+        # dV(s')/dc runs through s' and then through the control's information
+        # set at t+1, which is what the value function reads.
+        reached = bellman_period._arrival_states_reached(control_sym)
+        bellman_period._require_per_sample([control_sym], [*reward_syms, *reached])
+        bellman_period._require_per_sample(
+            reached, bellman_period.block.dynamics[control_sym].iset, until=control_sym
+        )
         c_t, controls_t_grad = _ensure_grad(controls_t, control_sym)
 
         # One pass at the grad-tracking control yields u'(c_t), the discount
