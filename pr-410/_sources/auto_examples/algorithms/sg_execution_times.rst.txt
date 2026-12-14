@@ -6,7 +6,7 @@
 
 Computation times
 =================
-**04:55.853** total execution time for 5 files **from auto_examples/algorithms**:
+**02:59.738** total execution time for 5 files **from auto_examples/algorithms**:
 
 .. container::
 
@@ -33,17 +33,17 @@ Computation times
      - Time
      - Mem (MB)
    * - :ref:`sphx_glr_auto_examples_algorithms_plot_sb3_ppo.py` (``plot_sb3_ppo.py``)
-     - 02:09.048
+     - 01:14.323
      - 0.0
    * - :ref:`sphx_glr_auto_examples_algorithms_plot_mean_field_equilibrium.py` (``plot_mean_field_equilibrium.py``)
-     - 01:29.665
+     - 00:58.495
      - 0.0
    * - :ref:`sphx_glr_auto_examples_algorithms_plot_maliar_training_loop.py` (``plot_maliar_training_loop.py``)
-     - 00:40.256
+     - 00:24.951
      - 0.0
    * - :ref:`sphx_glr_auto_examples_algorithms_plot_train_against_known_solution.py` (``plot_train_against_known_solution.py``)
-     - 00:33.388
+     - 00:19.589
      - 0.0
    * - :ref:`sphx_glr_auto_examples_algorithms_plot_direct_block_solve.py` (``plot_direct_block_solve.py``)
-     - 00:03.496
+     - 00:02.380
      - 0.0
