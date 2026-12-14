@@ -74,6 +74,14 @@ def _populations(block: Block) -> dict[str, tuple[frozenset[str], list[str]]]:
     }
 
 
+def _varies(value: Any) -> bool:
+    """Whether an array or tensor holds more than one distinct value."""
+    if np.ndim(value) == 0:
+        return False
+    flat = value.reshape(-1) if torch.is_tensor(value) else np.asarray(value).ravel()
+    return bool((flat != flat[0]).any())
+
+
 class BellmanPeriod(GroundedBlock):
     """
     A class representing a period of a Bellman or Dynamic Stochastic Optimization Problem.
@@ -118,7 +126,10 @@ class BellmanPeriod(GroundedBlock):
     On a block with an equation that reduces over an entity class, as
     ``K = a.mean()`` does, the batch is one population of that class: each
     value of a symbol of the class has one entry per instance, and the class's
-    size is read from the calibration under the class's name. A block built by
+    size is read from the calibration under the class's name. An arrival state
+    or shock outside the class, such as an aggregate productivity shock, has
+    one value for the whole batch, and :meth:`draw_shocks` draws such a shock
+    once. A block built by
     :func:`~skagent.solver.project_nash` is not read this way, since its join
     places the entity axis after the sample axis.
 
@@ -140,6 +151,38 @@ class BellmanPeriod(GroundedBlock):
         self.discount_variable = discount_variable
         self.arrival_states = self.block.get_arrival_states(calibration)
         self._populations = _populations(self.block)
+        # On one population, a symbol outside every class has one value for the
+        # whole batch.
+        self._axis_free = (
+            frozenset(s for s, sig in self.block.signatures().items() if not sig)
+            if self._populations
+            else frozenset()
+        )
+        self._axis_free_shocks = self._axis_free & self.block.get_shocks().keys()
+
+    def draw_shocks(self, n: int) -> dict[str, Any]:
+        """Draw *n* realizations of each of this period's shocks.
+
+        On a block whose batch is one population of an entity class, a shock
+        outside the class is drawn once and repeated along the batch, so that
+        every instance sees the same draw.
+
+        Parameters
+        ----------
+        n : int
+            Number of realizations per shock.
+
+        Returns
+        -------
+        dict[str, Any]
+            A mapping from shock symbol to its draws.
+        """
+        draws = super().draw_shocks(n)
+        for sym in self._axis_free_shocks:
+            v = draws[sym]
+            if np.ndim(v) > 0:
+                draws[sym] = np.full(n, np.asarray(v).reshape(-1)[0])
+        return draws
 
     def _require_one_population(self, vals: Mapping[str, Any]) -> None:
         """Refuse values that are not one population of the class reduced over.
@@ -148,8 +191,9 @@ class BellmanPeriod(GroundedBlock):
         ------
         ValueError
             If the block reduces over more than one entity class, if the values
-            give no integer size for the class, or if a symbol of the class has
-            a value whose shape is not one entry per instance.
+            give no integer size for the class, if a symbol of the class has
+            a value whose shape is not one entry per instance, or if an arrival
+            state or shock outside the class varies along the batch.
         """
         if not self._populations:
             return
@@ -178,6 +222,15 @@ class BellmanPeriod(GroundedBlock):
                 f"here is one population of its {size} instances, and each value "
                 f"of a symbol of the class has shape ({size},). These do not: "
                 f"{wrong}."
+            )
+        outside = self._axis_free & (self.arrival_states | self._axis_free_shocks)
+        varying = sorted(s for s in outside & vals.keys() if _varies(vals[s]))
+        if varying:
+            raise ValueError(
+                f"{reducers} reduce over the entity class {name!r}, so a batch "
+                f"here is one population of it, and a symbol outside the class "
+                f"has one value for the whole batch. These vary along it: "
+                f"{varying}."
             )
 
     def with_calibration(self, values: Mapping[str, Any]) -> BellmanPeriod:

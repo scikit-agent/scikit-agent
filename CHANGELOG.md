@@ -80,7 +80,10 @@ and this project adheres to
   reads its batch as one population of that class and refuses values that are
   not: a symbol of the class must have one entry per instance, with the class's
   size in the calibration. Before, any batch was silently taken as the
-  population, including several economies stacked together.
+  population, including several economies stacked together. A shock outside the
+  class, such as aggregate productivity, is now drawn once for the batch rather
+  than once per instance, and an arrival state outside it that varies along the
+  batch is refused.
 
 - `BellmanPeriod`'s gradients, and so `estimate_euler_residual`,
   `estimate_bellman_foc_residual` and the losses built on them, refuse a

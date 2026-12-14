@@ -1271,3 +1271,48 @@ class TestTheBatchIsOnePopulation:
             period.compute_pre_state(
                 "c", states, shocks={"theta": torch.ones(16, dtype=torch.float64)}
             )
+
+    def krusell_smith(self):
+        from skagent.models import krusell_smith
+
+        return bellman.BellmanPeriod(
+            krusell_smith.krusell_smith_block,
+            "DiscFac",
+            krusell_smith.paper_calibration(size=6),
+        )
+
+    def test_an_aggregate_shock_is_drawn_once_for_the_population(self):
+        from skagent.algos import maliar
+
+        period = self.krusell_smith()
+
+        def save_a_third(states, shocks, parameters):
+            w = period.compute_pre_state(
+                "c", states, shocks=shocks, parameters=parameters
+            )["w"]
+            return {"c": 0.7 * w}
+
+        states = {
+            "a": torch.full((6,), 3.0, dtype=torch.float64),
+            "y": torch.zeros(6, dtype=torch.float64),
+            "Z": torch.zeros(6, dtype=torch.float64),
+        }
+        final = maliar.simulate_forward(
+            states, period, save_a_third, period.calibration, 3
+        )
+
+        assert final["Z"].unique().numel() == 1
+        assert final["Z"][0] != 0
+        assert final["y"].unique().numel() == 6
+
+    def test_an_aggregate_state_that_varies_along_the_batch_is_refused(self):
+        period = self.krusell_smith()
+        states = {
+            "a": torch.full((6,), 3.0, dtype=torch.float64),
+            "y": torch.zeros(6, dtype=torch.float64),
+            "Z": torch.tensor([0.0, 0.0, 0.0, 0.01, 0.01, 0.01], dtype=torch.float64),
+        }
+        shocks = period.draw_shocks(6)
+
+        with pytest.raises(ValueError, match=r"These vary along it: \['Z'\]"):
+            period.compute_pre_state("c", states, shocks=shocks)
