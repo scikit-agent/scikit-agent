@@ -8,6 +8,7 @@ import skagent.bellman as bellman
 import skagent.grid as grid
 import skagent.loss as loss
 import skagent.block as model
+import skagent.models.aiyagari as aiyagari
 import torch
 import unittest
 from skagent.ann import BlockPolicyNet, BlockPolicyValueNet, train_block_nn
@@ -1118,7 +1119,7 @@ class TestD4ConstrainedEulerVFI(unittest.TestCase):
         d4_calibration = get_benchmark_calibration("D-4")
         d4_reference = get_reference_policy("D-4")
 
-        # D-4 is deterministic, so the period has no shocks to resolve.
+        # D-4 is deterministic. There are no shocks for the period to resolve.
         bp = bellman.BellmanPeriod(d4_block, "DiscFac", d4_calibration)
 
         # Policy-only network (Euler method, no value head).
@@ -1801,6 +1802,55 @@ class TestMaliarStartingNetwork(_Case4LoopTestCase):
     def test_a_network_that_is_not_a_policy_net_raises(self):
         with self.assertRaisesRegex(TypeError, "BlockPolicyNet"):
             self._loop(policy_net=torch.nn.Linear(2, 1))
+
+
+class TestAiyagariInputTransform(unittest.TestCase):
+    """Issue #372: the Aiyagari household trains through 150 iterations with asinh.
+
+    The configuration is #371's reproduction on the household block alone, at
+    the interest rate and wage of stationary capital 7.27 (#372), with the
+    network built outside the loop. On raw inputs the richest households'
+    consumption share rounds to zero in float32, marginal utility becomes
+    infinite, and the loss turns NaN at iteration 53, which ends the loop with a
+    RuntimeError. The hidden layers reading asinh of cash on hand keep the rich
+    tail resolved.
+    """
+
+    @pytest.mark.oracle
+    def test_training_stays_finite(self):
+        size = 512
+        capital = 7.27
+        calibration = aiyagari.aiyagari_calibration(size=size)
+        calibration["DiscFac"] = 0.96
+        alpha, delta = calibration["alpha"], calibration["delta"]
+        calibration["R"] = alpha * capital ** (alpha - 1) - delta
+        calibration["W"] = (1 - alpha) * capital**alpha
+        bp = bellman.BellmanPeriod(
+            aiyagari.household_block,
+            "DiscFac",
+            calibration,
+            rng=np.random.default_rng(0),
+        )
+        states = grid.Grid.from_dict({"a": torch.full((size,), 5.45)}, torched=True)
+        net = BlockPolicyNet(
+            bp, width=32, init_seed=0, input_transform={"z": torch.asinh}
+        )
+
+        _, panel = maliar.maliar_training_loop(
+            bp,
+            loss.EulerEquationLoss(bp, constrained=True),
+            states,
+            calibration,
+            max_iterations=150,
+            tolerance=1e-12,
+            random_seed=0,
+            simulation_steps=2,
+            epochs_per_iteration=100,
+            policy_net=net,
+        )
+
+        assets = panel.to_dict()["a"]
+        self.assertTrue(torch.all(torch.isfinite(assets)), assets)
 
 
 class TestMaliarDivergence(_Case4LoopTestCase):

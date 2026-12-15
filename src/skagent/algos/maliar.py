@@ -387,9 +387,9 @@ def maliar_training_loop(
             optimizer=optimizer,
         )
 
-        # train_block_nn stops at the first non-finite loss and keeps the last
-        # finite weights. Checking here, before the convergence test, keeps a
-        # trainer that took no steps from reading as a zero parameter change.
+        # train_block_nn stops at the first non-finite loss with the last finite
+        # weights; checking before the convergence test keeps a trainer stopped
+        # before its first step from reading as a zero parameter change.
         if not math.isfinite(current_loss):
             raise RuntimeError(
                 f"Training diverged at iteration {iteration + 1}: the loss is "

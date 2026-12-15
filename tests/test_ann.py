@@ -23,7 +23,7 @@ import unittest
 
 from skagent.block import Control, DBlock
 
-# Deterministic test seed - change this single value to modify all seeding
+# Deterministic test seed - change this value to modify all seeding
 # Using same seed as test_maliar.py for consistency across test suite
 TEST_SEED = 10077693
 
@@ -400,7 +400,7 @@ class test_block_policy_value_net(unittest.TestCase):
         os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
 
     def test_block_policy_value_net__case_1(self):
-        """Test comprehensive joint training that mirrors policy training patterns."""
+        """Joint training of the policy and value heads, set up as policy training is."""
 
         # Create networks
         policy_value_net = ann.BlockPolicyValueNet(case_1["bp"])
@@ -459,8 +459,9 @@ class test_block_policy_value_net(unittest.TestCase):
         """BlockValueNet maps the control's information set to finite scalar values."""
         value_net = ann.BlockValueNet(case_1["bp"])
 
-        # Inputs are exactly the control's information set (the states the policy
-        # sees), never the control itself, and set the network's input width.
+        # Inputs are exactly the control's information set (the states visible
+        # to the policy), never the control itself, and set the network's input
+        # width.
         self.assertEqual(set(value_net.iset), set(value_net.cobj.iset))
         self.assertNotIn(value_net.control_sym, value_net.iset)
         self.assertEqual(value_net.n_inputs, len(value_net.iset))
@@ -540,7 +541,7 @@ class TestTrainBlockNNValidation(unittest.TestCase):
 
 
 class TestEmptyInformationSet(unittest.TestCase):
-    """A control that observes nothing gets one value per state, all equal.
+    """A control with an empty information set gets one value per state, all equal.
 
     With an empty information set the network is a constant, so the batch
     size has to come from the states it is evaluated at.
@@ -595,3 +596,64 @@ class TestNetInitialisation(unittest.TestCase):
         second = ann.BlockPolicyValueNet(bp, width=8, init_seed=3)
         for a, b in zip(first.parameters(), second.parameters()):
             self.assertTrue(torch.equal(a, b))
+
+
+class TestInputTransform(unittest.TestCase):
+    """Hidden layers read a transformed information-set column; bounds read it raw.
+
+    A transform rescales an input whose values span orders of magnitude, so the
+    hidden layers can resolve it, while each bound is still evaluated at the
+    value its constraint is written in.
+    """
+
+    def setUp(self):
+        torch.manual_seed(TEST_SEED)
+        self.a = torch.tensor([0.5, 20.0, 1e3, 1e6], device=device)
+        self.theta = torch.tensor([-0.8, -0.1, 0.3, 0.9], device=device)
+
+    def test_policy_hidden_layers_read_the_transformed_column(self):
+        # case_1's control reads (a, theta) and is unbounded, so the output is
+        # the network's own; transforming only `a` must equal feeding asinh(a).
+        plain = ann.BlockPolicyNet(case_1["bp"], width=8, init_seed=1)
+        scaled = ann.BlockPolicyNet(
+            case_1["bp"], width=8, init_seed=1, input_transform={"a": torch.asinh}
+        )
+        torch.testing.assert_close(
+            scaled.get_decision_rule()["c"](self.a, self.theta),
+            plain.get_decision_rule()["c"](torch.asinh(self.a), self.theta),
+        )
+
+    def test_value_hidden_layers_read_the_transformed_column(self):
+        for cls in (ann.BlockValueNet, ann.BlockPolicyValueNet):
+            with self.subTest(net=cls.__name__):
+                plain = cls(case_1["bp"], width=8, init_seed=1)
+                scaled = cls(
+                    case_1["bp"],
+                    width=8,
+                    init_seed=1,
+                    input_transform={"a": torch.asinh},
+                )
+                shocks = {"theta": self.theta}
+                torch.testing.assert_close(
+                    scaled.value_function({"a": self.a}, shocks, {}),
+                    plain.value_function({"a": torch.asinh(self.a)}, shocks, {}),
+                )
+
+    def test_bounds_read_the_raw_column(self):
+        # case_8's control is capped at its information set, c <= a. A cap read
+        # from asinh(a) would hold c under 7.6 at a = 1e3 and 14.5 at a = 1e6.
+        net = ann.BlockPolicyNet(
+            case_8["bp"], width=8, input_transform={"a": torch.asinh}
+        )
+        a = self.a[2:]
+        c = net.get_decision_rule()["c"](a)
+        self.assertTrue(torch.all(c < a), c)
+        self.assertTrue(torch.all(c > torch.asinh(a)), c)
+
+    def test_a_column_outside_the_information_set_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "'m'"):
+            ann.BlockPolicyNet(case_8["bp"], input_transform={"m": torch.asinh})
+
+    def test_a_transform_that_is_not_callable_is_refused(self):
+        with self.assertRaisesRegex(TypeError, "callable"):
+            ann.BlockPolicyNet(case_8["bp"], input_transform={"a": 2.0})
