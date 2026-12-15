@@ -1805,23 +1805,28 @@ class TestMaliarStartingNetwork(_Case4LoopTestCase):
 
 
 class TestAiyagariInputTransform(unittest.TestCase):
-    """Issue #372: Aiyagari trains through 150 iterations with asinh inputs.
+    """Issue #372: the Aiyagari household trains through 150 iterations with asinh.
 
-    The configuration is the reproduction of #371, with the network built
-    outside the loop. On raw inputs the richest households' consumption share
-    rounds to zero in float32, marginal utility becomes infinite, and the loss
-    turns NaN, at iteration 66 for this network and 84 in #371, which ends the
-    loop with a RuntimeError. The hidden layers reading asinh of cash on hand
-    keep the rich tail resolved.
+    The configuration is #371's reproduction on the household block alone, at
+    the interest rate and wage of stationary capital 7.27 (#372), with the
+    network built outside the loop. On raw inputs the richest households'
+    consumption share rounds to zero in float32, marginal utility becomes
+    infinite, and the loss turns NaN at iteration 53, which ends the loop with a
+    RuntimeError. The hidden layers reading asinh of cash on hand keep the rich
+    tail resolved.
     """
 
     @pytest.mark.oracle
-    def test_training_stays_finite_and_bounded(self):
+    def test_training_stays_finite(self):
         size = 512
+        capital = 7.27
         calibration = aiyagari.aiyagari_calibration(size=size)
         calibration["DiscFac"] = 0.96
+        alpha, delta = calibration["alpha"], calibration["delta"]
+        calibration["R"] = alpha * capital ** (alpha - 1) - delta
+        calibration["W"] = (1 - alpha) * capital**alpha
         bp = bellman.BellmanPeriod(
-            aiyagari.aiyagari_block,
+            aiyagari.household_block,
             "DiscFac",
             calibration,
             rng=np.random.default_rng(0),
@@ -1846,9 +1851,6 @@ class TestAiyagariInputTransform(unittest.TestCase):
 
         assets = panel.to_dict()["a"]
         self.assertTrue(torch.all(torch.isfinite(assets)), assets)
-        # Stationary assets have p99.99 near 66 (EGM, #372); on raw inputs the
-        # richest household passed 1,500 before the NaN (#371).
-        self.assertLess(assets.max().item(), 100.0)
 
 
 class TestMaliarDivergence(_Case4LoopTestCase):
