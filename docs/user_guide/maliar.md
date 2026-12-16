@@ -118,12 +118,12 @@ marginal utility today set against discounted marginal utility tomorrow.
 The Euler equation ties today's control to tomorrow's, so on a range of states
 where no bound binds, a whole family of policies satisfies it. A boundary
 condition picks the optimal one: a bound that binds somewhere in the training
-states, entered through `constrained=True` (see {doc}`constraints`), or the
-transversality condition. No loss in scikit-agent imposes transversality, so
-training the Euler loss only on states where nothing binds can end at a policy
-that satisfies the equation at the wrong level. The loss needs only a decision
-rule, so it pairs with a policy-only network,
-{py:class}`~skagent.ann.BlockPolicyNet`.
+states, entered through `constrained=True` (see {doc}`constraints` for the bias
+of the loss's estimate of it), or the transversality condition. No loss in
+scikit-agent imposes transversality, so training the Euler loss only on states
+where nothing binds can end at a policy that satisfies the equation at the wrong
+level. The loss needs only a decision rule, so it pairs with a policy-only
+network, {py:class}`~skagent.ann.BlockPolicyNet`.
 
 ### The Bellman Loss
 
@@ -162,7 +162,8 @@ Use the Euler loss when a decision rule is all you need, or when a bound can
 bind. Use the Bellman loss when you also want the value function, and set
 `foc_weight` above zero. Trained only on states where no bound binds, neither
 loss determines the policy's level. The Euler loss with `constrained=True`
-determines it once the training states include states where a bound binds.
+determines it once the training states include states where a bound binds, up to
+the bias that {doc}`constraints` describes.
 
 ## Running the Training Loop
 
