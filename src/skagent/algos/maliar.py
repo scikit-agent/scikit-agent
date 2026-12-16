@@ -61,6 +61,48 @@ def generate_givens_from_states(
     return givens
 
 
+def _givens_sampler(
+    states: Grid | Callable[[], Grid], bellman_period: BellmanPeriod, shock_copies: int
+) -> Callable[[], Grid]:
+    """Return a function that draws one training grid per call.
+
+    Each call draws ``shock_copies`` new copies of every shock and attaches
+    them to the states: the same states at every call when *states* is a
+    Grid, and a new draw from it when *states* is a callable.
+    """
+
+    def draw() -> Grid:
+        drawn = states if isinstance(states, Grid) else states()
+        return generate_givens_from_states(drawn, bellman_period, shock_copies)
+
+    return draw
+
+
+def _next_training_states(
+    states: Grid | Callable[[], Grid],
+    bellman_period: BellmanPeriod,
+    decision_function: Callable,
+    parameters: dict,
+    simulation_steps: int,
+) -> Grid | Callable[[], Grid]:
+    """Return the training states of the next iteration.
+
+    A panel (a Grid) is simulated forward ``simulation_steps`` periods under
+    *decision_function*. A sampler (a callable) is returned unchanged, since it
+    draws new states at every epoch.
+    """
+    if callable(states):
+        return states
+    next_states = simulate_forward(
+        states,
+        bellman_period,
+        decision_function,
+        parameters,
+        simulation_steps,
+    )
+    return Grid.from_dict({k: v.detach() for k, v in next_states.items()})
+
+
 def simulate_forward(
     states_t: Grid | dict,
     bellman_period: BellmanPeriod,
@@ -162,16 +204,27 @@ def _validate_training_inputs(
     if tolerance <= 0:
         raise ValueError(f"tolerance must be > 0, got {tolerance}")
     ann._validate_train_args(epochs_per_iteration, lr, grad_clip)
-    if not isinstance(states_0_n, Grid):
-        raise TypeError(
-            f"states_0_n must be a Grid instance, got {type(states_0_n).__name__}"
-        )
-    if states_0_n.n() < 1:
-        raise ValueError("states_0_n must contain at least one state")
+    _validate_training_states(states_0_n)
     if policy_net is not None and not isinstance(policy_net, ann.BlockPolicyNet):
         raise TypeError(
             f"policy_net must be a BlockPolicyNet, got {type(policy_net).__name__}"
         )
+
+
+def _validate_training_states(states_0_n):
+    """Validate the panel or state sampler of :func:`maliar_training_loop`.
+
+    A sampler is checked at each draw, by :func:`~skagent.ann.train_block_nn`.
+    """
+    if callable(states_0_n):
+        return
+    if not isinstance(states_0_n, Grid):
+        raise TypeError(
+            "states_0_n must be a Grid instance or a callable returning one, "
+            f"got {type(states_0_n).__name__}"
+        )
+    if states_0_n.n() < 1:
+        raise ValueError("states_0_n must contain at least one state")
 
 
 def _check_convergence(prev_params, curr_params, tolerance, prev_loss, current_loss):
@@ -245,7 +298,7 @@ def _log_iteration(
 def maliar_training_loop(
     bellman_period: BellmanPeriod,
     loss_function: Callable,
-    states_0_n: Grid,
+    states_0_n: Grid | Callable[[], Grid],
     parameters: dict,
     shock_copies: int = 2,
     max_iterations: int = 5,
@@ -278,6 +331,14 @@ def maliar_training_loop(
     empirical risk :math:`\Xi^n(\theta)`); the returned network is the Step 3
     trained approximation :math:`\varphi(\cdot, \theta)`.
 
+    Every epoch trains on a new draw of the shocks, as Step 2 of MMW's
+    Algorithm 1 prescribes. The states come from *states_0_n*. When it is a
+    Grid, every epoch of an iteration uses that panel of states, and forward
+    simulation moves the panel between iterations. When it is a callable, it
+    draws new states at every epoch in place of the simulation; MMW (2021,
+    Section 4) train this way, drawing a state uniformly from an interval at
+    every epoch.
+
     Parameters
     ----------
     bellman_period : BellmanPeriod
@@ -286,8 +347,10 @@ def maliar_training_loop(
         The empirical risk function :math:`\Xi^n` from MMW JME'21. This
         function is passed to the neural network training routine as
         ``loss_function(decision_function, input_grid) -> loss_tensor``.
-    states_0_n : Grid
-        A panel of starting states for training. Must contain at least one state.
+    states_0_n : Grid or Callable[[], Grid]
+        A panel of starting states for training, which must contain at least
+        one state, or a function of no arguments that returns a Grid of
+        states. The function is called at the start of every epoch.
     parameters : dict
         Given parameters for the model.
     shock_copies : int, optional
@@ -308,7 +371,7 @@ def maliar_training_loop(
         Number of time steps to simulate forward when determining the next
         training set :math:`\{\omega_i\}`. Higher values let the training
         states explore more of the state space at higher computational cost.
-        Must be >= 1. Default is 1.
+        Must be >= 1. Default is 1. Not used when *states_0_n* is a callable.
     network_width : int, optional
         Width of hidden layers in the policy neural network.
         Must be >= 1. Default is 16.
@@ -339,7 +402,8 @@ def maliar_training_loop(
         :class:`~skagent.ann.BlockPolicyNet` and ``training_states`` is the
         :class:`~skagent.grid.Grid` of states from the final iteration (the
         convergence point if training converged early, otherwise the states
-        after ``max_iterations`` steps).
+        after ``max_iterations`` steps). When *states_0_n* is a callable,
+        ``training_states`` is one more draw from it.
 
     Raises
     ------
@@ -349,9 +413,9 @@ def maliar_training_loop(
         lr <= 0, grad_clip <= 0, or states_0_n contains no states.
     TypeError
         If bellman_period or parameters is None, loss_function is not
-        callable, a count argument is not an integer, or states_0_n is not a
-        Grid, or
-        policy_net is not a BlockPolicyNet.
+        callable, a count argument is not an integer, states_0_n is neither a
+        Grid nor a callable, a callable states_0_n returns something other
+        than a Grid, or policy_net is not a BlockPolicyNet.
     RuntimeError
         If training diverges: the loss becomes non-finite at some iteration.
     """
@@ -385,11 +449,9 @@ def maliar_training_loop(
     for iteration in range(max_iterations):
         prev_params = utils.extract_parameters(bpn)
 
-        givens = generate_givens_from_states(states, bellman_period, shock_copies)
-
         bpn, current_loss, optimizer = ann.train_block_nn(
             bpn,
-            givens,
+            _givens_sampler(states, bellman_period, shock_copies),
             loss_function,
             epochs=epochs_per_iteration,
             optimizer=optimizer,
@@ -427,17 +489,18 @@ def maliar_training_loop(
         if param_converged or loss_converged:
             break
 
-        next_states = simulate_forward(
+        states = _next_training_states(
             states,
             bellman_period,
             bpn.get_decision_function(),
             parameters,
             simulation_steps,
         )
-        states = Grid.from_dict({k: v.detach() for k, v in next_states.items()})
     else:
         logging.warning(
             f"Training completed without convergence after {max_iterations} iterations."
         )
 
+    if callable(states):
+        return bpn, states()
     return bpn, states

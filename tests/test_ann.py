@@ -32,6 +32,20 @@ TEST_SEED = 10077693
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
+def empty_iset_period():
+    """Return a Bellman period whose one control has an empty information set."""
+    block = DBlock(
+        name="empty_iset",
+        dynamics={
+            "c": Control([], lower_bound=0.0, upper_bound=1.0, agent="a"),
+            "a": lambda a, c: a - c,
+            "u": lambda c: torch.log(c),
+        },
+        reward={"u": "a"},
+    )
+    return bellman.BellmanPeriod(block, "beta", {"beta": 0.9})
+
+
 class test_ann_lr(unittest.TestCase):
     def setUp(self):
         # Set deterministic state for each test (avoid global state interference in parallel runs)
@@ -540,6 +554,114 @@ class TestTrainBlockNNValidation(unittest.TestCase):
         )
 
 
+class TestTrainBlockNNSampledInputs(unittest.TestCase):
+    """A callable ``inputs`` draws a new training grid at every epoch."""
+
+    def setUp(self):
+        torch.manual_seed(TEST_SEED)
+        self.bp = case_0["bp"]
+        self.grid = case_0["givens"]
+
+    def _grid_at(self, value, count=4):
+        """Return a grid whose single state column is constant at *value*."""
+        return grid.Grid.from_dict({"a": torch.full((count,), float(value))})
+
+    def _recording_loss(self, seen):
+        """Return a loss that records the state column of each grid it receives."""
+
+        def loss_fn(df, g):
+            seen.append(g["a"].detach().clone())
+            return df["c"](g["a"]) ** 2
+
+        return loss_fn
+
+    def test_a_callable_is_drawn_once_per_epoch(self):
+        calls = []
+
+        def draw():
+            calls.append(None)
+            return self.grid
+
+        bpn = ann.BlockPolicyNet(self.bp, width=8)
+        ann.train_block_nn(bpn, draw, self._recording_loss([]), epochs=7)
+
+        self.assertEqual(len(calls), 7)
+
+    def test_each_epoch_trains_on_the_grid_drawn_for_it(self):
+        drawn = []
+
+        def draw():
+            drawn.append(self._grid_at(len(drawn) + 1))
+            return drawn[-1]
+
+        seen = []
+        bpn = ann.BlockPolicyNet(self.bp, width=8)
+        ann.train_block_nn(bpn, draw, self._recording_loss(seen), epochs=5)
+
+        self.assertEqual(len(seen), 5)
+        for epoch, (states, grid_drawn) in enumerate(zip(seen, drawn)):
+            self.assertTrue(
+                torch.equal(states, grid_drawn["a"]),
+                f"epoch {epoch} trained on {states}, drew {grid_drawn['a']}",
+            )
+
+    def test_a_fixed_grid_trains_as_a_callable_returning_it(self):
+        # The Grid is the special case of a sampler that always returns the
+        # same states, so the two runs must agree loss for loss and weight
+        # for weight from the same initial network.
+        runs = []
+        for inputs in (self.grid, lambda: self.grid):
+            torch.manual_seed(TEST_SEED)
+            bpn = ann.BlockPolicyNet(self.bp, width=8)
+            losses = []
+
+            def loss_fn(df, g, losses=losses):
+                value = df["c"](g["a"]) ** 2
+                losses.append(value.mean().item())
+                return value
+
+            _, final_loss, _ = ann.train_block_nn(bpn, inputs, loss_fn, epochs=6)
+            runs.append((losses, final_loss, list(bpn.parameters())))
+
+        (losses_grid, final_grid, params_grid), (losses_fn, final_fn, params_fn) = runs
+        self.assertEqual(losses_grid, losses_fn)
+        self.assertEqual(final_grid, final_fn)
+        for p_grid, p_fn in zip(params_grid, params_fn):
+            self.assertTrue(torch.equal(p_grid, p_fn))
+
+    def test_the_batch_length_follows_each_draw(self):
+        # A control with an empty information set takes its batch length
+        # from the grid, so a decision rule built for the first draw would
+        # return the wrong number of values for a later, larger one.
+        bp = empty_iset_period()
+        counts = iter([3, 5, 3, 5])
+        lengths = []
+
+        def loss_fn(df, g):
+            values = df["c"]()
+            lengths.append(values.shape[0])
+            return (values - g["a"]) ** 2
+
+        bpn = ann.BlockPolicyNet(bp, width=8)
+        ann.train_block_nn(
+            bpn, lambda: self._grid_at(0.5, next(counts)), loss_fn, epochs=4
+        )
+
+        self.assertEqual(lengths, [3, 5, 3, 5])
+
+    def test_a_callable_returning_no_grid_raises(self):
+        # simulate_forward returns a dict of columns, so a sampler built on it
+        # can hand back a dict by mistake.
+        bpn = ann.BlockPolicyNet(self.bp, width=8)
+        with self.assertRaisesRegex(TypeError, "Grid.*dict"):
+            ann.train_block_nn(
+                bpn,
+                lambda: {"a": torch.ones(3)},
+                self._recording_loss([]),
+                epochs=1,
+            )
+
+
 class TestEmptyInformationSet(unittest.TestCase):
     """A control that observes nothing gets one value per state, all equal.
 
@@ -549,16 +671,7 @@ class TestEmptyInformationSet(unittest.TestCase):
 
     def setUp(self):
         torch.manual_seed(TEST_SEED)
-        block = DBlock(
-            name="empty_iset",
-            dynamics={
-                "c": Control([], lower_bound=0.0, upper_bound=1.0, agent="a"),
-                "a": lambda a, c: a - c,
-                "u": lambda c: torch.log(c),
-            },
-            reward={"u": "a"},
-        )
-        self.bp = bellman.BellmanPeriod(block, "beta", {"beta": 0.9})
+        self.bp = empty_iset_period()
         self.states = {"a": torch.linspace(1.0, 5.0, 5, device=device)}
 
     def _assert_constant_batch(self, values):

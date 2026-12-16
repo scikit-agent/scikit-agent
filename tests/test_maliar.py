@@ -10,6 +10,7 @@ import skagent.loss as loss
 import skagent.block as model
 import torch
 import unittest
+from unittest import mock
 from skagent.ann import BlockPolicyNet, BlockPolicyValueNet, train_block_nn
 from skagent.distributions import Normal
 from skagent.models.benchmarks import (
@@ -697,11 +698,12 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
         # Create BellmanPeriod
         bp = bellman.BellmanPeriod(u3_block, "DiscFac", u3_calibration, rng=rng)
 
-        # Create initial states grid (normalized assets)
-        # Use wider range to test both constrained and unconstrained regions
+        # The wide range covers the constrained and unconstrained regions. It
+        # holds 64 states, the batch size of MMW (2021, Section 4); a panel of 25 scatters
+        # too sparsely for the policy between its points to stay monotone.
         states_0_n = grid.Grid.from_config(
             {
-                "a": {"min": 0.5, "max": 10.0, "count": 25},
+                "a": {"min": 0.5, "max": 10.0, "count": 64},
             }
         )
 
@@ -1108,54 +1110,35 @@ class TestD4ConstrainedEulerVFI(unittest.TestCase):
     anchor.
     """
 
-    @pytest.mark.oracle
-    def test_d4_euler_fb_matches_vfi_within_one_percent(self):
-        torch.manual_seed(TEST_SEED)
-
-        d4_block = get_benchmark_model("D-4")
-        d4_calibration = get_benchmark_calibration("D-4")
-        d4_reference = get_reference_policy("D-4")
-
-        # D-4 is deterministic, so the period has no shocks to resolve.
-        bp = bellman.BellmanPeriod(d4_block, "DiscFac", d4_calibration)
-
-        # Policy-only network (Euler method, no value head).
-        policy_net = BlockPolicyNet(bp, width=64, init_seed=TEST_SEED)
-        euler_loss_fn = loss.EulerEquationLoss(bp, constrained=True)
-
-        R = d4_calibration["R"]
-        y = d4_calibration["y"]
+    def setUp(self):
+        self.calibration = get_benchmark_calibration("D-4")
+        # D-4 is deterministic: the period declares an empty set of shocks.
+        self.bp = bellman.BellmanPeriod(
+            get_benchmark_model("D-4"), "DiscFac", self.calibration
+        )
         # Train on arrival assets a so cash-on-hand m = R*a + y spans [1, 9],
-        # covering the binding (low m) and slack (high m) regions. Fresh uniform
-        # resampling each step is Maliar all-domain training, not a fixed grid.
-        a_lo, a_hi = (1.0 - y) / R, (9.0 - y) / R
-        # 5000 steps is past the knee: the mean gap clears 1% by ~2000 steps and
-        # the pointwise max at the constraint kink settles to ~0.7-1.2%. Measured
-        # here: mean = 0.30%, max = 0.83% vs the VFI oracle.
-        optimizer = None
-        for _ in range(5000):
-            train_grid = grid.Grid.from_dict(
-                {"a": torch.empty(256, device=device).uniform_(a_lo, a_hi)}
-            )
-            policy_net, _, optimizer = train_block_nn(
-                policy_net,
-                train_grid,
-                euler_loss_fn,
-                epochs=1,
-                lr=1e-2,
-                optimizer=optimizer,
-                verbose=False,
-            )
+        # covering the binding (low m) and slack (high m) regions.
+        R, y = self.calibration["R"], self.calibration["y"]
+        self.a_lo, self.a_hi = (1.0 - y) / R, (9.0 - y) / R
 
-        decision_fn = policy_net.get_decision_function()
-        test_a = torch.linspace(a_lo, a_hi, 80, device=device)
-        test_states = {"a": test_a}
+    def _draw_states(self, n=256):
+        """Draw *n* arrival-asset states uniformly over the training interval."""
+        a = torch.empty(n, device=device).uniform_(self.a_lo, self.a_hi)
+        return grid.Grid.from_dict({"a": a})
+
+    def _assert_matches_vfi(self, policy_net):
+        """Hold a trained policy to the VFI oracle on 80 evenly spaced states."""
+        test_states = {"a": torch.linspace(self.a_lo, self.a_hi, 80, device=device)}
 
         # Compare against the VFI oracle through the same helper used for the
         # analytical-solution tests, so the constrained Euler method is held to
         # the identical comparison as every other solution method.
         rel_error = policy_rel_error_of(
-            decision_fn, d4_reference, test_states, {}, d4_calibration
+            policy_net.get_decision_function(),
+            get_reference_policy("D-4"),
+            test_states,
+            {},
+            self.calibration,
         )
         mean_rel_error = rel_error.mean().item()
         max_rel_error = rel_error.max().item()
@@ -1175,6 +1158,49 @@ class TestD4ConstrainedEulerVFI(unittest.TestCase):
             f"Euler+FB pointwise gap to VFI should stay tight even at the "
             f"constraint kink. Got max relative error: {max_rel_error:.4%}",
         )
+
+    @pytest.mark.oracle
+    def test_d4_euler_fb_matches_vfi_within_one_percent(self):
+        torch.manual_seed(TEST_SEED)
+
+        # Policy-only network (Euler method, no value head).
+        policy_net = BlockPolicyNet(self.bp, width=64, init_seed=TEST_SEED)
+        euler_loss_fn = loss.EulerEquationLoss(self.bp, constrained=True)
+
+        # A new uniform draw at each of 5000 steps, past the knee: the mean gap
+        # clears 1% by ~2000 steps and the max at the constraint kink settles to
+        # ~0.7-1.2%. Measured here: mean = 0.30%, max = 0.83% vs the VFI oracle.
+        policy_net, _, _ = train_block_nn(
+            policy_net,
+            self._draw_states,
+            euler_loss_fn,
+            epochs=5000,
+            lr=1e-2,
+            verbose=False,
+        )
+
+        self._assert_matches_vfi(policy_net)
+
+    @pytest.mark.oracle
+    def test_the_loop_with_a_state_sampler_matches_vfi(self):
+        # The loop draws states from a sampler at every epoch, as MMW (2021,
+        # Section 4) do. 20 x 250 epochs match the 5000 steps above; 256 states
+        # per draw passed 10 of 10 seeds, MMW's 64 only 6 of 9 at this budget.
+        policy_net = BlockPolicyNet(self.bp, width=64, init_seed=TEST_SEED)
+        trained, _ = maliar.maliar_training_loop(
+            self.bp,
+            loss.EulerEquationLoss(self.bp, constrained=True),
+            self._draw_states,
+            self.calibration,
+            max_iterations=20,
+            tolerance=1e-12,
+            epochs_per_iteration=250,
+            lr=1e-2,
+            random_seed=TEST_SEED,
+            policy_net=policy_net,
+        )
+
+        self._assert_matches_vfi(trained)
 
 
 class TestBilateralFischerBurmeister(unittest.TestCase):
@@ -1853,6 +1879,101 @@ class TestMaliarGradClip(_Case4LoopTestCase):
                 grad_clip=0.0,
             )
         self.assertTrue(torch.equal(state, torch.get_rng_state()))
+
+
+class TestMaliarFreshDraws(_Case4LoopTestCase):
+    """Every epoch trains on a new draw of the shocks, and of the states if sampled."""
+
+    epochs = 3
+
+    def _recording_loss(self, seen):
+        """Return the case_4 loss, recording the grid passed to it at each epoch."""
+
+        def loss_fn(df, givens):
+            seen.append({sym: givens[sym].detach().clone() for sym in givens.labels})
+            return self.loss_fn(df, givens)
+
+        return loss_fn
+
+    def _loop(self, states, seen, max_iterations=1):
+        return maliar.maliar_training_loop(
+            self.bp,
+            self._recording_loss(seen),
+            states,
+            self.calibration,
+            max_iterations=max_iterations,
+            tolerance=1e-12,
+            epochs_per_iteration=self.epochs,
+            random_seed=TEST_SEED,
+        )
+
+    def _sampler(self, drawn):
+        """Return a state sampler whose k-th draw puts every state at k."""
+
+        def sample():
+            k = float(len(drawn) + 1)
+            drawn.append(
+                grid.Grid.from_dict(
+                    {"m": torch.full((4,), k), "g": torch.full((4,), k)}
+                )
+            )
+            return drawn[-1]
+
+        return sample
+
+    def test_each_epoch_of_an_iteration_sees_new_shocks(self):
+        seen = []
+        self._loop(self.states, seen)
+
+        self.assertEqual(len(seen), self.epochs)
+        for sym in ("theta_0", "psi_0", "theta_1", "psi_1"):
+            for i in range(self.epochs):
+                for j in range(i + 1, self.epochs):
+                    self.assertFalse(
+                        torch.equal(seen[i][sym], seen[j][sym]),
+                        f"epochs {i} and {j} share the draw of {sym}",
+                    )
+
+    def test_a_panel_holds_its_states_within_an_iteration(self):
+        seen = []
+        self._loop(self.states, seen)
+
+        for epoch_grid in seen:
+            for sym in ("m", "g"):
+                self.assertTrue(torch.equal(epoch_grid[sym], self.states[sym]))
+
+    def test_a_state_sampler_supplies_each_epochs_states(self):
+        drawn, seen = [], []
+        with mock.patch.object(maliar, "simulate_forward") as simulate:
+            self._loop(self._sampler(drawn), seen, max_iterations=2)
+
+        # A sampler replaces the forward simulation of a panel.
+        simulate.assert_not_called()
+        self.assertEqual(len(seen), 2 * self.epochs)
+        for epoch, epoch_grid in enumerate(seen):
+            for sym in ("m", "g"):
+                self.assertTrue(
+                    torch.equal(epoch_grid[sym], drawn[epoch][sym]),
+                    f"epoch {epoch} trained on {sym}={epoch_grid[sym]}",
+                )
+            self.assertIn("theta_0", epoch_grid)
+
+    def test_a_sampler_run_returns_a_new_draw_of_states(self):
+        drawn = []
+        _, states = self._loop(self._sampler(drawn), [])
+
+        self.assertEqual(len(drawn), self.epochs + 1)
+        self.assertIs(states, drawn[-1])
+
+    def test_a_sampler_run_still_checks_the_policy_net(self):
+        with self.assertRaisesRegex(TypeError, "BlockPolicyNet"):
+            maliar.maliar_training_loop(
+                self.bp,
+                self.loss_fn,
+                self._sampler([]),
+                self.calibration,
+                policy_net=torch.nn.Linear(2, 1),
+            )
 
 
 class TestMaliarDivergence(_Case4LoopTestCase):

@@ -38,6 +38,10 @@ and this project adheres to
 
 - A gallery page under Algorithms that solves the Aiyagari economy's mean-field
   equilibrium with `solve_mean_field` and shows income risk raising capital.
+- `train_block_nn` takes a function as `inputs` and calls it at every epoch for
+  a new training grid. `maliar_training_loop` takes a function as `states_0_n`,
+  a state sampler called at every epoch in place of forward simulation, as in
+  Maliar, Maliar and Winant (2021, Section 4).
 
 - Training settings of Maliar, Maliar and Winant (2021), each opt-in: `Net`
   accepts `activation="leaky_relu"` and `init_scheme="glorot_he_uniform"`
@@ -46,6 +50,9 @@ and this project adheres to
 
 ### Changed
 
+- `maliar_training_loop` draws new shocks at every epoch, where it drew them
+  once per iteration, following Step 2 of Maliar, Maliar and Winant's Algorithm
+  1. Trained networks differ from earlier releases at the same seed.
 - `Grid.from_dict` moves its values to the training device by default, as
   `Grid.from_config` does. Before, a grid built from a dict failed inside the
   model's own equations on a GPU. Pass `torched=False` for the old behaviour.
