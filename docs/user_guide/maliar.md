@@ -183,7 +183,6 @@ policy, states = maliar.maliar_training_loop(
     bp,
     euler_loss,
     states_0,
-    calibration,
     shock_copies=2,  # independent draws for the all-in-one operator
     max_iterations=40,
     tolerance=1e-6,
@@ -217,7 +216,6 @@ policy, states = maliar.maliar_training_loop(
     bp,
     euler_loss,
     draw_states,
-    calibration,
     epochs_per_iteration=1000,
     max_iterations=50,
 )

@@ -86,7 +86,6 @@ def _next_training_states(
     states: Grid | Callable[[], Grid],
     bellman_period: BellmanPeriod,
     decision_function: Callable,
-    parameters: dict,
     simulation_steps: int,
 ) -> Grid | Callable[[], Grid]:
     """Return the training states of the next iteration.
@@ -101,7 +100,7 @@ def _next_training_states(
         states,
         bellman_period,
         decision_function,
-        parameters,
+        bellman_period.calibration,
         simulation_steps,
     )
     return Grid.from_dict({k: v.detach() for k, v in next_states.items()})
@@ -173,7 +172,6 @@ def simulate_forward(
 def _validate_training_inputs(
     bellman_period,
     loss_function,
-    parameters,
     max_iterations,
     tolerance,
     shock_copies,
@@ -191,10 +189,6 @@ def _validate_training_inputs(
     if not callable(loss_function):
         raise TypeError(
             f"loss_function must be callable, got {type(loss_function).__name__}"
-        )
-    if parameters is None:
-        raise TypeError(
-            "parameters cannot be None; pass an empty dict if no parameters are needed"
         )
 
     for name, val in [
@@ -303,7 +297,6 @@ def maliar_training_loop(
     bellman_period: BellmanPeriod,
     loss_function: Callable,
     states_0_n: Grid | Callable[[], Grid],
-    parameters: dict,
     shock_copies: int = 2,
     max_iterations: int = 5,
     tolerance: float = 1e-6,
@@ -346,7 +339,9 @@ def maliar_training_loop(
     Parameters
     ----------
     bellman_period : BellmanPeriod
-        A model definition containing block dynamics and transitions.
+        A model definition containing block dynamics and transitions. Its
+        calibration supplies the parameter values of the forward simulation,
+        the same values the losses in :mod:`skagent.loss` read.
     loss_function : Callable
         The empirical risk function :math:`\Xi^n` from MMW JME'21. This
         function is passed to the neural network training routine as
@@ -355,8 +350,6 @@ def maliar_training_loop(
         A panel of starting states for training, which must contain at least
         one state, or a function of no arguments that returns a Grid of
         states. The function is called at the start of every epoch.
-    parameters : dict
-        Given parameters for the model.
     shock_copies : int, optional
         Number of shock copies to include in the training set
         :math:`\{\omega_i\}`. Must match the expected number of shock copies
@@ -416,7 +409,7 @@ def maliar_training_loop(
         simulation_steps < 1, network_width < 1, epochs_per_iteration < 1,
         lr <= 0, grad_clip <= 0, or states_0_n contains no states.
     TypeError
-        If bellman_period or parameters is None, loss_function is not
+        If bellman_period is None, loss_function is not
         callable, a count argument is not an integer, states_0_n is neither a
         Grid nor a callable, a callable states_0_n returns something other
         than a Grid, or policy_net is not a BlockPolicyNet.
@@ -426,7 +419,6 @@ def maliar_training_loop(
     _validate_training_inputs(
         bellman_period,
         loss_function,
-        parameters,
         max_iterations,
         tolerance,
         shock_copies,
@@ -497,7 +489,6 @@ def maliar_training_loop(
             states,
             bellman_period,
             bpn.get_decision_function(),
-            parameters,
             simulation_steps,
         )
     else:

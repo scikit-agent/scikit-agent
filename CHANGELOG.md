@@ -64,6 +64,12 @@ and this project adheres to
   rather than `RegularGridInterpolator`: the same values, at a fraction of the
   cost per call.
 
+- `maliar_training_loop` no longer takes `parameters`; drop the fourth
+  positional argument from calls. It simulates the next training states with
+  `bellman_period.calibration`, as its losses do. Before, the simulation used
+  `parameters`, so a call whose `parameters` differed from the period's
+  calibration trained and simulated under different values.
+
 ### Added
 
 - `GroundedBlock.with_calibration(values)` returns a copy with _values_ merged
