@@ -73,6 +73,10 @@ def _givens_sampler(
 
     def draw() -> Grid:
         drawn = states if isinstance(states, Grid) else states()
+        if not isinstance(drawn, Grid):
+            raise TypeError(
+                f"states must return a Grid at every draw, got {type(drawn).__name__}"
+            )
         return generate_givens_from_states(drawn, bellman_period, shock_copies)
 
     return draw
@@ -449,9 +453,9 @@ def maliar_training_loop(
             optimizer=optimizer,
         )
 
-        # train_block_nn stops at the first non-finite loss and keeps the last
-        # finite weights. Checking here, before the convergence test, keeps a
-        # trainer that took no steps from reading as a zero parameter change.
+        # train_block_nn stops at the first non-finite loss with the last finite
+        # weights. Checking before the convergence test stops a trainer that
+        # halted before its first step from reading as a zero parameter change.
         if not math.isfinite(current_loss):
             raise RuntimeError(
                 f"Training diverged at iteration {iteration + 1}: the loss is "
