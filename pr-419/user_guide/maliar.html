@@ -6,7 +6,7 @@
 <link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Environments Guide" href="environments.html"><link rel="prev" title="Solvers Guide" href="solvers.html">
 
     <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
-        <title>Solving Models with the Maliar Method - scikit-agent 0.2.1.dev82+g8bc27811d</title>
+        <title>Solving Models with the Maliar Method - scikit-agent 0.2.1.dev83+g5436c3580</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/sphinx_autodoc_typehints.css?v=057ac668" />
@@ -169,7 +169,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">scikit-agent 0.2.1.dev82+g8bc27811d</div></a>
+      <a href="../index.html"><div class="brand">scikit-agent 0.2.1.dev83+g5436c3580</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -403,12 +403,12 @@ just <span class="math notranslate nohighlight">\(-R\)</span>, and the general r
 <p>The Euler equation ties today’s control to tomorrow’s, so on a range of states
 where no bound binds, a whole family of policies satisfies it. A boundary
 condition picks the optimal one: a bound that binds somewhere in the training
-states, entered through <code class="docutils literal notranslate"><span class="pre">constrained=True</span></code> (see <a class="reference internal" href="constraints.html"><span class="doc">Constraining an Optimization Problem</span></a>), or the
-transversality condition. No loss in scikit-agent imposes transversality, so
-training the Euler loss only on states where nothing binds can end at a policy
-that satisfies the equation at the wrong level. The loss needs only a decision
-rule, so it pairs with a policy-only network,
-<a class="reference internal" href="../api/algorithms.html#skagent.ann.BlockPolicyNet" title="skagent.ann.BlockPolicyNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">BlockPolicyNet</span></code></a>.</p>
+states, entered through <code class="docutils literal notranslate"><span class="pre">constrained=True</span></code> (see <a class="reference internal" href="constraints.html"><span class="doc">Constraining an Optimization Problem</span></a> for the bias
+of the loss’s estimate of it), or the transversality condition. No loss in
+scikit-agent imposes transversality, so training the Euler loss only on states
+where nothing binds can end at a policy that satisfies the equation at the wrong
+level. The loss needs only a decision rule, so it pairs with a policy-only
+network, <a class="reference internal" href="../api/algorithms.html#skagent.ann.BlockPolicyNet" title="skagent.ann.BlockPolicyNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">BlockPolicyNet</span></code></a>.</p>
 </section>
 <section id="the-bellman-loss">
 <h3>The Bellman Loss<a class="headerlink" href="#the-bellman-loss" title="Link to this heading">¶</a></h3>
@@ -467,7 +467,8 @@ one optimizer.</p>
 bind. Use the Bellman loss when you also want the value function, and set
 <code class="docutils literal notranslate"><span class="pre">foc_weight</span></code> above zero. Trained only on states where no bound binds, neither
 loss determines the policy’s level. The Euler loss with <code class="docutils literal notranslate"><span class="pre">constrained=True</span></code>
-determines it once the training states include states where a bound binds.</p>
+determines it once the training states include states where a bound binds, up to
+the bias that <a class="reference internal" href="constraints.html"><span class="doc">Constraining an Optimization Problem</span></a> describes.</p>
 </section>
 </section>
 <section id="running-the-training-loop">
@@ -651,7 +652,7 @@ percent.</p></li>
       
     </aside>
   </div>
-</div><script src="../_static/documentation_options.js?v=6bdce949"></script>
+</div><script src="../_static/documentation_options.js?v=34cc731b"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
