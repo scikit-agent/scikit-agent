@@ -10,6 +10,8 @@ and this project adheres to
 
 ### Added
 
+- A finite two-player general-sum solver computes mixed Nash equilibria by
+  support enumeration and executes them through randomized controls.
 - `skagent.models.krusell_smith`, the first-moment variant of the Krusell-Smith
   economy in Maliar, Maliar and Winant's formulation, as productivity, income,
   market and household blocks, with calibrations from their paper and their

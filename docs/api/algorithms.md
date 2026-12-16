@@ -41,6 +41,38 @@ from a continuation value function and the stage dynamics of model blocks.
    :no-index:
 ```
 
+## Finite Two-Player Games
+
+The bimatrix solver evaluates every pure action profile of a one-shot,
+two-player block and finds its mixed Nash equilibria by support enumeration. It
+can solve at supplied arrival states and observation values, and integrates
+authored shocks under an explicit expectation measure. It solves the two
+controls jointly rather than participating in a best-response schedule. Each
+returned candidate reports its unilateral-deviation gains. Numerical enumeration
+diagnostics state whether every support was classified at the requested
+tolerances; they do not prove exact mathematical completeness.
+
+{py:class}`~skagent.algos.game.BimatrixResult` and
+{py:class}`~skagent.algos.game.BimatrixEquilibrium` are the public result types.
+The former carries all verified candidates and enumeration diagnostics; the
+latter carries one strategy profile and its deviation gains.
+
+```{eval-rst}
+.. automodule:: skagent.algos.game
+   :members:
+```
+
+```{eval-rst}
+.. autoclass:: skagent.algos.game.BimatrixSolver
+   :members:
+   :no-index:
+```
+
+```{eval-rst}
+.. autofunction:: skagent.algos.game.solve_bimatrix
+   :no-index:
+```
+
 ## Tabular Best Response
 
 The tabular best-response solver solves one decision at a time from a tabulated

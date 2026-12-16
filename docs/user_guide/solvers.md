@@ -1,15 +1,97 @@
 # Solvers Guide
 
-An algorithm solves _one_ decision: given everything else about a model, it
-finds the action, or the rule, that maximizes some payoff. Most models ask for
-more than that. They have several decisions, or several agents, or a whole
-population of agents whose choices depend on one another. Someone then has to
-say which decision is solved next, which rules the other decisions are held at
-while it is solved, and when the process should stop.
+Most algorithms in scikit-agent solve _one_ decision: given everything else
+about a model, they find the action, or the rule, that maximizes some payoff.
+Most models ask for more than that. They have several decisions, several agents,
+or a whole population of agents whose choices depend on one another. Someone
+then has to say which decision is solved next, which rules the other decisions
+are held at while it is solved, and when the process should stop.
 
 That is the subject of this page. The {doc}`algorithms` guide covers the
 numerical methods themselves; this page covers how a problem with more than one
 decision is posed to them.
+
+One solver is deliberately different. A
+{py:class}`~skagent.algos.game.BimatrixSolver` solves both players in a finite
+two-player game together, because a mixed Nash equilibrium is a pair of
+probability distributions rather than one player's best response.
+
+## Jointly solving a finite game
+
+The bimatrix solver covers one-shot games with exactly two attributed scalar
+controls and finite action spaces. It evaluates every pure action profile in the
+block, enumerates possible supports, and verifies each equilibrium by checking
+that neither player can gain through a unilateral deviation. Supply `states=` to
+solve at fixed arrival states or authored observations. A returned policy checks
+those observation values when it runs instead of silently applying that
+equilibrium at another information cell.
+
+```python
+from skagent.algos.game import BimatrixSolver
+from skagent.ground import GroundedBlock
+
+solver = BimatrixSolver(GroundedBlock(game, calibration))
+result = solver.solve()
+equilibrium = result.unique_equilibrium()
+policies = solver.as_policies(equilibrium)
+```
+
+`unique_equilibrium()` succeeds only when every support was classified at the
+requested numerical tolerances and exactly one candidate remains. This is a
+conservative numerical conclusion, not a proof of exact mathematical uniqueness.
+Games with several isolated equilibria return all candidates for the caller to
+choose between. A degenerate game may instead have a continuum of equilibria;
+the result can contain verified representatives, but sets `exhaustive=False` and
+makes no uniqueness claim.
+
+The matrix calculation is available separately as
+{py:func}`~skagent.algos.game.solve_bimatrix`. It accepts two payoff arrays and
+has no block assumptions. Future dynamic code can therefore add continuation
+values to stage payoffs before calling it; the block adapter currently supplies
+one-period expected rewards only.
+
+`states` may be omitted for an unconditional game, and `measure` may be omitted
+when the model has no authored shocks. Otherwise, the expectation measure is
+required so that sampled and discretized payoffs are not presented as having the
+same numerical meaning. A sampled solve uses one common set of draws for all
+pure profiles. Its equilibrium is verified against the resulting estimated
+payoff matrices, not against an unknown population expectation.
+
+`states=` fixes one complete-information game. If a supplied value is in a
+control's authored information set, its returned rule checks that exact value;
+nearby floating values are not merged into the same information cell. The solver
+also accepts an observation computed inside the block when its transitive model
+dependencies contain no control or shock. This structural condition establishes
+that the observation is fixed across pure action profiles and expectation
+points; equal values in a finite sample are not enough. It refuses a potentially
+varying computed observation, because one probability vector would then
+incorrectly stand for several information cells. The solver does not
+independently solve a table of observation cells, infer that private
+observations are public, or solve a Bayesian game over privately known types. A
+caller must only use `states=` or a structurally invariant computed observation
+where that value is common knowledge for the game being solved.
+
+When a computed strategy mixes over several actions, its control must declare
+`randomize=True`. The returned policy turns that control's private uniform draw
+into one of its legal actions. At present, a solve returns one probability
+vector for each control at one supplied observation cell. A history-dependent
+game needs a collection of those vectors indexed by history,
+continuation-adjusted payoffs and a dynamic equilibrium algorithm; the one-shot
+solver supplies none of those pieces. For iterated games, cross-period relevance
+must first expose how current decisions depend on previous actions. The separate
+question of how a tabulated rule matches those discrete observations also
+remains part of that integration, rather than part of this one-shot solver.
+
+The two-control boundary follows from the current bimatrix adapter. A block with
+more controls would require an n-player equilibrium method or an explicit
+mapping from several controls into each player's composite action. The adapter
+also excludes entity axes. This is an adapter limitation, rather than a
+limitation of support enumeration: it does not yet map a population model to two
+scalar players or choose how population rewards should be aggregated. Generated
+private randomizers may feed their own controls and payoff-irrelevant diagnostic
+equations. They may not affect either player's payoff through another equation:
+in that case the action and shock are correlated and the pure-profile payoff
+matrix no longer represents the model.
 
 ## Two pieces: a method and a schedule
 
