@@ -136,6 +136,7 @@ def _validate_training_inputs(
     epochs_per_iteration,
     states_0_n,
     lr,
+    grad_clip,
     policy_net=None,
 ):
     """Validate all inputs for :func:`maliar_training_loop`."""
@@ -160,8 +161,7 @@ def _validate_training_inputs(
         utils.require_positive_integer(name, val)
     if tolerance <= 0:
         raise ValueError(f"tolerance must be > 0, got {tolerance}")
-    if lr <= 0:
-        raise ValueError(f"lr must be > 0, got {lr}")
+    ann._validate_train_args(epochs_per_iteration, lr, grad_clip)
     if not isinstance(states_0_n, Grid):
         raise TypeError(
             f"states_0_n must be a Grid instance, got {type(states_0_n).__name__}"
@@ -256,6 +256,7 @@ def maliar_training_loop(
     epochs_per_iteration: int = 250,
     lr: float = 0.001,
     policy_net: Optional[ann.BlockPolicyNet] = None,
+    grad_clip: Optional[float] = 1.0,
 ) -> tuple:
     r"""
     Run the Maliar, Maliar, and Winant (JME '21) training loop.
@@ -323,6 +324,12 @@ def maliar_training_loop(
         decision rule solved earlier can be the starting point. Its weights are
         the loop's initial parameters, and *network_width* is not used. By
         default a network is built with *network_width* and initialized afresh.
+    grad_clip : float or None, optional
+        Largest gradient norm, over all network parameters, that an optimizer
+        step uses: :func:`~skagent.ann.train_block_nn` rescales a larger
+        gradient down to this norm before each step. None turns clipping off,
+        as in Maliar, Maliar and Winant (2021). Must be > 0 or None. Default is
+        1.0.
 
     Returns
     -------
@@ -339,7 +346,7 @@ def maliar_training_loop(
     ValueError
         If max_iterations < 1, tolerance <= 0, shock_copies < 1,
         simulation_steps < 1, network_width < 1, epochs_per_iteration < 1,
-        lr <= 0, or states_0_n contains no states.
+        lr <= 0, grad_clip <= 0, or states_0_n contains no states.
     TypeError
         If bellman_period or parameters is None, loss_function is not
         callable, a count argument is not an integer, or states_0_n is not a
@@ -360,6 +367,7 @@ def maliar_training_loop(
         epochs_per_iteration,
         states_0_n,
         lr,
+        grad_clip,
         policy_net,
     )
 
@@ -385,11 +393,12 @@ def maliar_training_loop(
             loss_function,
             epochs=epochs_per_iteration,
             optimizer=optimizer,
+            grad_clip=grad_clip,
         )
 
-        # train_block_nn stops at the first non-finite loss and keeps the last
-        # finite weights. Checking here, before the convergence test, keeps a
-        # trainer that took no steps from reading as a zero parameter change.
+        # train_block_nn stops at the first non-finite loss with the last finite
+        # weights. Checking before the convergence test stops a trainer that
+        # halted before its first step from reading as a zero parameter change.
         if not math.isfinite(current_loss):
             raise RuntimeError(
                 f"Training diverged at iteration {iteration + 1}: the loss is "

@@ -11,6 +11,7 @@ from conftest import (
     case_10,
     case_11,
 )
+import math
 import numpy as np
 import os
 import skagent.ann as ann
@@ -595,3 +596,66 @@ class TestNetInitialisation(unittest.TestCase):
         second = ann.BlockPolicyValueNet(bp, width=8, init_seed=3)
         for a, b in zip(first.parameters(), second.parameters()):
             self.assertTrue(torch.equal(a, b))
+
+    def test_normal_scheme_is_the_default(self):
+        default = ann.Net(n_inputs=3, n_outputs=2, width=8, init_seed=5)
+        named = ann.Net(
+            n_inputs=3, n_outputs=2, width=8, init_seed=5, init_scheme="normal"
+        )
+        for a, b in zip(default.parameters(), named.parameters()):
+            self.assertTrue(torch.equal(a, b))
+        for layer in [*default.layers, default.output]:
+            self.assertTrue(torch.all(layer.bias == 0))
+
+    def test_glorot_he_uniform_bounds(self):
+        # TensorFlow takes a bias vector's length as its fan, so He-uniform biases lie
+        # in +-sqrt(6 / out_features); the first layer's fan_in of 3 would give
+        # a bound of 1.41, and its draws would overshoot 0.31.
+        net = ann.Net(
+            n_inputs=3,
+            n_outputs=2,
+            width=64,
+            init_seed=5,
+            init_scheme="glorot_he_uniform",
+        )
+        for layer in [*net.layers, net.output]:
+            weight_bound = math.sqrt(6 / (layer.in_features + layer.out_features))
+            bias_bound = math.sqrt(6 / layer.out_features)
+            for values, bound in (
+                (layer.weight.detach(), weight_bound),
+                (layer.bias.detach(), bias_bound),
+            ):
+                self.assertLessEqual(values.abs().max().item(), bound)
+                # With n >= 64 uniform draws, each tail beyond 0.8 of the
+                # bound is missed with probability 0.9**n < 0.002; the normal
+                # scheme's draws stay well inside these bounds.
+                if values.numel() >= 64:
+                    self.assertGreater(values.max().item(), 0.8 * bound)
+                    self.assertLess(values.min().item(), -0.8 * bound)
+
+    def test_seeded_construction_leaves_the_global_rng_unchanged(self):
+        # torch.nn.Linear draws default weights when it is created, before
+        # init_scheme redraws them; those draws must not move the global RNG.
+        for scheme in ("normal", "glorot_he_uniform"):
+            with self.subTest(init_scheme=scheme):
+                state = torch.get_rng_state()
+                ann.BlockPolicyValueNet(
+                    case_0["bp"], width=8, init_seed=3, init_scheme=scheme
+                )
+                self.assertTrue(torch.equal(state, torch.get_rng_state()))
+
+    def test_glorot_he_uniform_seed_reproduces(self):
+        bp = case_0["bp"]
+        first = ann.BlockPolicyNet(
+            bp, width=8, init_seed=3, init_scheme="glorot_he_uniform"
+        )
+        torch.randn(100)  # move the global RNG between the two constructions
+        second = ann.BlockPolicyNet(
+            bp, width=8, init_seed=3, init_scheme="glorot_he_uniform"
+        )
+        for a, b in zip(first.parameters(), second.parameters()):
+            self.assertTrue(torch.equal(a, b))
+
+    def test_unknown_init_scheme_raises(self):
+        with self.assertRaisesRegex(ValueError, "init_scheme"):
+            ann.Net(n_inputs=2, n_outputs=1, init_scheme="orthogonal")
