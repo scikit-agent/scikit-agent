@@ -688,7 +688,7 @@ def _validate_train_args(epochs, lr, grad_clip):
 
 def train_block_nn(
     block_policy_nn,
-    inputs: Grid,
+    inputs: Grid | Callable[[], Grid],
     loss_function: Callable,
     epochs: int = 50,
     lr: float = 0.01,
@@ -698,30 +698,34 @@ def train_block_nn(
 ):
     """Train a policy network by minimizing a loss function over a grid.
 
-    This is a generic stochastic-gradient-descent driver, not a solution
-    algorithm in itself. It runs ``epochs`` Adam updates that minimize whatever
-    ``loss_function`` is supplied, evaluated on a single, *fixed* grid of
-    ``inputs``; it is agnostic to where that grid came from or which method the
-    loss encodes (Euler residual, Bellman residual, FOC, or a custom loss).
+    This is a generic stochastic-gradient-descent driver: the loss it minimizes
+    and the loop that calls it, such as
+    :func:`~skagent.algos.maliar.maliar_training_loop`, make up the solution
+    method. It runs ``epochs`` Adam updates that minimize whatever
+    ``loss_function`` is supplied, each evaluated on a grid of ``inputs``; it is
+    agnostic to where that grid came from or which method the loss encodes
+    (Euler residual, Bellman residual, FOC, or a custom loss).
 
-    Because it trains on whatever ``inputs`` it is given, accuracy depends on
-    the caller re-sampling those states across calls: Maliar, Maliar, and Winant
-    (2021) keep the training data "constantly re-sampled," and minimizing on a
-    single fixed grid instead lets the solution over-fit those points while
-    drifting elsewhere. Re-draw ``inputs`` each call (threading the returned
-    optimizer back in to keep Adam's momentum), or use
+    ``inputs`` is either one fixed grid, used at every epoch, or a callable
+    that draws a new grid at every epoch. Maliar, Maliar, and Winant (2021,
+    Algorithm 1) draw new states and shocks at every step, so the training data
+    is "constantly re-sampled"; minimizing on a single fixed grid instead lets
+    the solution over-fit those points while drifting elsewhere. Pass a
+    callable to train that way, or use
     :func:`~skagent.algos.maliar.maliar_training_loop`, which wraps this driver
-    in the full MMW'21 outer loop: it alternates these inner SGD updates with a
-    forward-simulation step that refreshes the training states toward the
-    model's ergodic set.
+    in the full MMW'21 outer loop.
 
     Parameters
     ----------
     block_policy_nn : BlockPolicyNet or BlockPolicyValueNet
         The network to train. Its ``get_core_function`` supplies the
         decision rule(s) the loss is evaluated against.
-    inputs : Grid
-        Input grid containing states and shocks.
+    inputs : Grid or Callable[[], Grid]
+        Input grid containing states and shocks, or a function of no
+        arguments that returns one. The trainer calls the function at the
+        start of every epoch and evaluates that epoch's loss on the returned
+        grid; successive grids may differ in length. Passing a Grid is
+        equivalent to passing a function that always returns it.
     loss_function : Callable
         Loss function ``(decision_function, input_grid) -> loss_tensor``.
     epochs : int, optional
@@ -745,21 +749,37 @@ def train_block_nn(
         the one passed in, or the Adam instance created internally when none
         was supplied; returning it always lets callers warm-start a later
         call by threading it back in.
+
+    Raises
+    ------
+    ValueError
+        If ``epochs`` is not positive, ``lr <= 0``, or ``grad_clip <= 0``.
+    TypeError
+        If ``epochs`` is not an integer, or ``inputs`` is a callable that
+        returns something other than a Grid.
     """
     _validate_train_args(epochs, lr, grad_clip)
 
     if optimizer is None:
         optimizer = torch.optim.Adam(block_policy_nn.parameters(), lr=lr)
 
+    draw_inputs = inputs if callable(inputs) else lambda: inputs
+
     # NaN sentinel (overwritten on the first epoch; epochs >= 1 is validated
     # above). Typing it as float keeps the return contract free of None.
     final_loss = float("nan")
-    # The core function reads the network's current weights on every call, so
-    # one built before the loop serves every epoch.
-    core_function = block_policy_nn.get_core_function(length=inputs.n())
     for epoch in range(epochs):
+        batch = draw_inputs()
+        if not isinstance(batch, Grid):
+            raise TypeError(
+                f"inputs must return a Grid at every epoch, got {type(batch).__name__}"
+            )
+        # The core function reads the network's current weights on every call;
+        # it is rebuilt per epoch because a control with an empty information
+        # set takes its batch length from the grid.
+        core_function = block_policy_nn.get_core_function(length=batch.n())
         optimizer.zero_grad()
-        loss = aggregate_net_loss(inputs, core_function, loss_function)
+        loss = aggregate_net_loss(batch, core_function, loss_function)
         # Check finiteness BEFORE backward/step: a non-finite loss means
         # training diverged; stopping here keeps the last finite weights instead
         # of applying NaN/Inf gradients. final_loss is already synced (free).
