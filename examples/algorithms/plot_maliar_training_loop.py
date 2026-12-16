@@ -30,7 +30,7 @@ The Maliar loop adds the third:
 
 3. an **outer loop over the state distribution**. After each block of SGD
    updates it simulates the model forward under the current policy and uses the
-   states it lands on as the next training grid. Training therefore concentrates
+   simulated states as the next training grid, so training concentrates
    where the agent actually spends time (its ergodic set) rather than on an
    arbitrary fixed grid. :func:`~skagent.algos.maliar.maliar_training_loop`
    alternates ``epochs_per_iteration`` inner SGD steps with one such forward
@@ -116,7 +116,6 @@ trained_net, final_states = maliar.maliar_training_loop(
     bp,
     euler_loss_fn,
     states_0,
-    u3_calibration,
     shock_copies=2,
     max_iterations=40,
     tolerance=1e-6,
@@ -157,12 +156,9 @@ m = R * test_a / mean_shocks["psi"] + mean_shocks["theta"]
 # bounding can approach but never exactly reach m).
 respects_constraint = bool(torch.all(c > 0) and torch.all(c <= m + 1e-6))
 
-# Property 2: the average propensity to consume c / m falls as the buffer
-# grows. The ratio is robust (no differentiation of the network output) and,
-# for a concave policy above the constraint, monotone: near the constraint the
-# agent consumes nearly all of its resources, and it consumes a shrinking share
-# once a buffer accumulates. Compare the lowest-wealth tenth of the grid to the
-# highest.
+# Property 2: the average propensity to consume c / m falls as the buffer grows.
+# Computing it does not differentiate the network, and for a concave policy above
+# the constraint it is monotone. Compare the lowest and highest tenths of the grid.
 apc = c / m
 tenth = max(1, n_test // 10)
 apc_low = apc[:tenth].mean().item()
