@@ -1744,6 +1744,19 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 random_seed=TEST_SEED,
             )
 
+    def test_sampler_returning_no_grid_raises(self):
+        with self.assertRaisesRegex(TypeError, "Grid.*dict"):
+            maliar.maliar_training_loop(
+                self.bp,
+                self.loss_fn,
+                lambda: {
+                    "m": torch.tensor([1.0]),
+                    "g": torch.tensor([1.0]),
+                },  # ty: ignore[invalid-argument-type]
+                self.calibration,
+                random_seed=TEST_SEED,
+            )
+
 
 class TestMaliarHyperparameters(_Case4LoopTestCase):
     """Test that network_width and epochs_per_iteration affect training."""

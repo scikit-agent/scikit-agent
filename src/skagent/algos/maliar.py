@@ -73,6 +73,10 @@ def _givens_sampler(
 
     def draw() -> Grid:
         drawn = states if isinstance(states, Grid) else states()
+        if not isinstance(drawn, Grid):
+            raise TypeError(
+                f"states must return a Grid at every draw, got {type(drawn).__name__}"
+            )
         return generate_givens_from_states(drawn, bellman_period, shock_copies)
 
     return draw
