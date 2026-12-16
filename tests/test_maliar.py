@@ -575,8 +575,8 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
             f"Got MSE = {mse_residual:.6e}",
         )
 
-    # Euler-only training under-identifies the level, so this file does not test
-    # it. The value head recovers the level within 5 percent on average: see
+    # No Euler-only test on U-2: no bound binds there to fix the policy's level.
+    # Bellman training on U-2 is held to 5 percent on average in
     # test_maliar_training_loop_u2_analytical.
 
     def test_maliar_training_loop_u2_analytical(self):
@@ -592,9 +592,8 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
 
         Uses a shared-backbone BlockPolicyValueNet so that a single optimizer
         updates both the policy head and the value head simultaneously. The
-        value head pins down the consumption LEVEL via the Bellman equation
-        V(m) = u(c) + β E[V(m')], resolving the level-identification problem
-        inherent in pure Euler equation training.
+        value head supplies the value function in the Bellman equation
+        V(m) = u(c) + β E[V(m')].
         """
 
         # Get U-2 benchmark model
@@ -613,8 +612,8 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
         pvnet = BlockPolicyValueNet(bp, width=32)
 
         # Bellman equation loss using the value head of the same network.
-        # foc_weight=1.0 adds the FOC term (Maliar et al. 2021, eq. 14)
-        # for faster convergence.
+        # foc_weight=1.0 adds the FOC term (Maliar et al. 2021, eq. 14). At 0
+        # any policy paired with its own value zeroes the Bellman residual.
         bellman_loss_fn = loss.BellmanEquationLoss(
             bp, value_function=pvnet.get_value_function(), foc_weight=1.0
         )
@@ -651,9 +650,8 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
         mean_rel_error = rel_error.mean().item()
         max_rel_error = rel_error.max().item()
 
-        # The value function anchors the consumption level (Euler-only training
-        # leaves it indeterminate). The error is near-uniform across the grid, so
-        # we assert a pointwise max bound, not just the mean.
+        # The error is near-uniform across the grid, so we assert a pointwise
+        # max bound as well as the mean.
         self.assertLess(
             mean_rel_error,
             0.05,

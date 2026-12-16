@@ -263,12 +263,12 @@ def maliar_training_loop(
     Trains a single neural network policy to minimize empirical risk (loss)
     on a panel of states drawn forward through the model dynamics. This
     helper trains a :class:`~skagent.ann.BlockPolicyNet`, built internally
-    unless *policy_net* supplies one, and does not currently accept a shared-backbone
-    :class:`~skagent.ann.BlockPolicyValueNet`. If value-aware training is
-    needed (e.g. for a Bellman residual loss with a value head), call
-    :func:`~skagent.ann.train_block_nn` directly on a
-    :class:`~skagent.ann.BlockPolicyValueNet`; a future refactor may add
-    value-network support here.
+    unless *policy_net* supplies one; it builds a policy-only network. A
+    shared-backbone :class:`~skagent.ann.BlockPolicyValueNet` is a
+    subclass, so *policy_net* may be one: the optimizer then updates all of
+    its weights, and the value head trains whenever *loss_function* depends
+    on it, as a :class:`~skagent.loss.BellmanEquationLoss` built on the
+    network's own value function does.
 
     The loop maps onto the MMW JME'21 algorithm steps as follows:
     :func:`_validate_training_inputs` and the network construction below
@@ -318,7 +318,7 @@ def maliar_training_loop(
         Learning rate for the internal Adam optimizer. The optimizer is
         created once and reused across iterations to preserve momentum.
         Must be > 0. Default is 0.001.
-    policy_net : BlockPolicyNet, optional
+    policy_net : BlockPolicyNet or BlockPolicyValueNet, optional
         The network to train, which is trained in place and returned, so a
         decision rule solved earlier can be the starting point. Its weights are
         the loop's initial parameters, and *network_width* is not used. By

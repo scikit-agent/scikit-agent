@@ -97,7 +97,7 @@ this residual:
 loss = EulerEquationLoss(bellman_period, constrained=True)
 ```
 
-The loss reads each control's declared bounds and forms the complementarity
+The loss takes each control's declared bounds and forms the complementarity
 residual that matches them:
 
 - upper bound only: $\operatorname{FB}(f,\; \overline{x} - x)$;
@@ -110,9 +110,19 @@ residual that matches them:
 - no bound: a one-sided penalty $\operatorname{relu}(-f)$ on violations of
   $f \geq 0$.
 
-The squared expected residual is estimated in all-in-one fashion as the product
-of the residuals at two independent next-period shock draws, which keeps the
-estimate unbiased.
+The loss is the product of these residuals at two independent next-period shock
+draws, the {doc}`all-in-one estimate <maliar>`. Under `constrained=True` that
+estimate is biased. The product estimates
+$(\mathbb{E}[\operatorname{FB}(f, s)])^2$, where $s$ is the slack, so the
+trained policy sets $\mathbb{E}[\operatorname{FB}(f, s)] = 0$, while the
+optimality condition is $\operatorname{FB}(\mathbb{E}[f], s) = 0$. The
+Fischer-Burmeister function is nonlinear in $f$, so the two zeros differ
+wherever the residual varies across draws (Jensen's inequality). The two zeros
+lie farthest apart near the states where the bound starts to bind. Maliar,
+Maliar, and Winant (2021) avoid the bias by learning the Lagrange multiplier as
+a second network output and replacing the expectation inside the function with a
+separate all-in-one term on the multiplier (their equations 28-30). scikit-agent
+does not yet offer a multiplier output.
 
 ## Using Both Together
 
