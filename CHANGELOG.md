@@ -39,6 +39,11 @@ and this project adheres to
 - A gallery page under Algorithms that solves the Aiyagari economy's mean-field
   equilibrium with `solve_mean_field` and shows income risk raising capital.
 
+- Training settings of Maliar, Maliar and Winant (2021), each opt-in: `Net`
+  accepts `activation="leaky_relu"` and `init_scheme="glorot_he_uniform"`
+  (Glorot-uniform weights, He-uniform biases), and `maliar_training_loop` takes
+  `grad_clip`, which `None` turns off. Defaults are unchanged.
+
 ### Changed
 
 - `Grid.from_dict` moves its values to the training device by default, as
@@ -75,6 +80,9 @@ and this project adheres to
   state on the grid, not only assets. The old name still works and warns.
 
 ### Fixed
+
+- A `Net` built with `init_seed` leaves the global RNG as it found it. Before,
+  `torch.nn.Linear`'s own draws at construction advanced it.
 
 - `estimate_euler_residual`, and so `EulerEquationLoss`, differentiates each
   control's residual against its deciding agent's payoff. Before, every control

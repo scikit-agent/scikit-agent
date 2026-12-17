@@ -1801,6 +1801,60 @@ class TestMaliarStartingNetwork(_Case4LoopTestCase):
             self._loop(policy_net=torch.nn.Linear(2, 1))
 
 
+class TestMaliarGradClip(_Case4LoopTestCase):
+    """The loop's grad_clip reaches the gradient-norm clip in train_block_nn."""
+
+    lr = 0.001
+
+    def _first_step(self, grad_clip):
+        """Largest parameter change over one epoch of one iteration."""
+        start = BlockPolicyNet(self.bp, width=8, init_seed=TEST_SEED)
+        before = [p.detach().clone() for p in start.parameters()]
+        maliar.maliar_training_loop(
+            self.bp,
+            self.loss_fn,
+            self.states,
+            self.calibration,
+            max_iterations=1,
+            epochs_per_iteration=1,
+            lr=self.lr,
+            random_seed=TEST_SEED,
+            policy_net=start,
+            grad_clip=grad_clip,
+        )
+        return max(
+            (b - p.detach()).abs().max().item()
+            for b, p in zip(before, start.parameters())
+        )
+
+    def test_grad_clip_reaches_the_optimizer_step(self):
+        # Adam's first step moves each parameter by lr * g / (|g| + 1e-8). A
+        # gradient clipped to norm 1e-12 caps that at lr * 1e-4; unclipped,
+        # the largest component moves by nearly lr.
+        self.assertLess(self._first_step(grad_clip=1e-12), self.lr * 1e-4)
+        self.assertGreater(self._first_step(grad_clip=None), 0.5 * self.lr)
+
+    def test_zero_grad_clip_raises(self):
+        # 0 is rejected rather than read as "no clipping"; None turns it off.
+        with self.assertRaisesRegex(ValueError, "grad_clip"):
+            self._first_step(grad_clip=0.0)
+
+    def test_zero_grad_clip_raises_before_the_loop_seeds_torch(self):
+        # Validation runs before random_seed reseeds the global RNG, so an
+        # invalid grad_clip leaves the caller's RNG state as it was.
+        state = torch.get_rng_state()
+        with self.assertRaisesRegex(ValueError, "grad_clip"):
+            maliar.maliar_training_loop(
+                self.bp,
+                self.loss_fn,
+                self.states,
+                self.calibration,
+                random_seed=TEST_SEED + 1,
+                grad_clip=0.0,
+            )
+        self.assertTrue(torch.equal(state, torch.get_rng_state()))
+
+
 class TestMaliarDivergence(_Case4LoopTestCase):
     """A non-finite loss must end the loop as a failure, never as convergence."""
 
