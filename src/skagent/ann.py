@@ -583,9 +583,11 @@ class BlockPolicyValueNet(BlockPolicyNet):
     - **Value head**: unconstrained scalar output
 
     Sharing the backbone means one optimizer updates all weights
-    simultaneously, and the value head anchors the control *level* that
-    first-order-condition-only training (e.g. an Euler residual loss)
-    cannot identify.
+    simultaneously. The value head supplies the value function that
+    :class:`~skagent.loss.BellmanEquationLoss` needs. It does not identify the
+    control's level: where no bound binds, the Bellman equation together with
+    its first-order condition has the same exact solutions as the Euler
+    equation.
 
     Parameters
     ----------

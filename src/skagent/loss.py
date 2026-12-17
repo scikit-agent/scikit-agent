@@ -575,8 +575,10 @@ class EulerEquationLoss(_EquationLossBase):
     agent : str, optional
         Agent identifier for rewards.
     weight : float, optional
-        Exogenous weight for combining multiple optimality conditions (default: 1.0).
-        This corresponds to the vector :math:`v` in equation (12) of the paper.
+        One scalar that multiplies the whole loss, every control's residual
+        alike (default: 1.0). Equation (12) of the paper weights each
+        optimality condition by its own entry of a vector :math:`v`; a single
+        scalar only rescales the loss.
     constrained : bool, optional
         If True, turn each control's declared bounds, lower, upper or both,
         into the Fischer-Burmeister residual above (default: False).
