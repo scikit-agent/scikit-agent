@@ -6,7 +6,7 @@
 <link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Environments" href="environments.html"><link rel="prev" title="Models" href="models.html">
 
     <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
-        <title>Algorithms - scikit-agent 0.2.1.dev80+gfd297f1a5</title>
+        <title>Algorithms - scikit-agent 0.2.1.dev83+g07d71ea08</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/sphinx_autodoc_typehints.css?v=057ac668" />
@@ -169,7 +169,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">scikit-agent 0.2.1.dev80+gfd297f1a5</div></a>
+      <a href="../index.html"><div class="brand">scikit-agent 0.2.1.dev83+g07d71ea08</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -1487,12 +1487,12 @@ calibration, so the draws follow its generator.</p></li>
 <p>Trains a single neural network policy to minimize empirical risk (loss)
 on a panel of states drawn forward through the model dynamics. This
 helper trains a <a class="reference internal" href="#skagent.ann.BlockPolicyNet" title="skagent.ann.BlockPolicyNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">BlockPolicyNet</span></code></a>, built internally
-unless <em>policy_net</em> supplies one, and does not currently accept a shared-backbone
-<a class="reference internal" href="#skagent.ann.BlockPolicyValueNet" title="skagent.ann.BlockPolicyValueNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">BlockPolicyValueNet</span></code></a>. If value-aware training is
-needed (e.g. for a Bellman residual loss with a value head), call
-<a class="reference internal" href="#skagent.ann.train_block_nn" title="skagent.ann.train_block_nn"><code class="xref py py-func docutils literal notranslate"><span class="pre">train_block_nn()</span></code></a> directly on a
-<a class="reference internal" href="#skagent.ann.BlockPolicyValueNet" title="skagent.ann.BlockPolicyValueNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">BlockPolicyValueNet</span></code></a>; a future refactor may add
-value-network support here.</p>
+unless <em>policy_net</em> supplies one; it builds a policy-only network. A
+shared-backbone <a class="reference internal" href="#skagent.ann.BlockPolicyValueNet" title="skagent.ann.BlockPolicyValueNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">BlockPolicyValueNet</span></code></a> is a
+subclass, so <em>policy_net</em> may be one: the optimizer then updates all of
+its weights, and the value head trains whenever <em>loss_function</em> depends
+on it, as a <a class="reference internal" href="loss.html#skagent.loss.BellmanEquationLoss" title="skagent.loss.BellmanEquationLoss"><code class="xref py py-class docutils literal notranslate"><span class="pre">BellmanEquationLoss</span></code></a> built on the
+network’s own value function does.</p>
 <p>The loop maps onto the MMW JME’21 algorithm steps as follows:
 <code class="xref py py-func docutils literal notranslate"><span class="pre">_validate_training_inputs()</span></code> and the network construction below
 cover Step 1 (initialize topology and coefficients); the per-iteration
@@ -2006,9 +2006,11 @@ inherited unchanged and reads the policy head.</p>
 - <strong>Policy head</strong>: bounded output (sigmoid-scaled to satisfy constraints)
 - <strong>Value head</strong>: unconstrained scalar output</p>
 <p>Sharing the backbone means one optimizer updates all weights
-simultaneously, and the value head anchors the control <em>level</em> that
-first-order-condition-only training (e.g. an Euler residual loss)
-cannot identify.</p>
+simultaneously. The value head supplies the value function that
+<a class="reference internal" href="loss.html#skagent.loss.BellmanEquationLoss" title="skagent.loss.BellmanEquationLoss"><code class="xref py py-class docutils literal notranslate"><span class="pre">BellmanEquationLoss</span></code></a> needs. It does not identify the
+control’s level: where no bound binds, the Bellman equation together with
+its first-order condition has the same exact solutions as the Euler
+equation.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -2941,7 +2943,7 @@ and <cite>num_variables</cite> is the number of keys in the <cite>config</cite>.
       
     </aside>
   </div>
-</div><script src="../_static/documentation_options.js?v=e20cb915"></script>
+</div><script src="../_static/documentation_options.js?v=fd4bee1f"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
