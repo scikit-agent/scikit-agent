@@ -26,6 +26,7 @@ from .simulation.monte_carlo import MonteCarloSimulator
 
 # Algorithm imports
 from .algos import tabular
+from .algos import game
 from .algos import vfi
 from .algos import maliar
 
@@ -51,6 +52,7 @@ __all__ = [
     "MonteCarloSimulator",
     # Modules
     "tabular",
+    "game",
     "vfi",
     "maliar",
     "utils",
