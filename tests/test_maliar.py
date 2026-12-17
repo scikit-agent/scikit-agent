@@ -150,7 +150,6 @@ class TestMaliarTrainingLoop(unittest.TestCase):
             case_4["bp"],
             edlrl,
             states_0_n,
-            case_4["calibration"],
             simulation_steps=2,
             random_seed=TEST_SEED,  # Fixed seed for deterministic training
             max_iterations=3,
@@ -161,6 +160,38 @@ class TestMaliarTrainingLoop(unittest.TestCase):
         # testing for the states converged on the ergodic distribution
         # note we actual expect these to diverge up to Uniform[-1, 1] shocks.
         self.assertTrue(torch.allclose(sd["m"], sd["g"], atol=2.5))
+
+    def test_forward_simulation_uses_the_period_calibration(self):
+        # The next state is q * a whatever the control. After one simulation
+        # step, the returned states show which q the loop simulated with. The
+        # losses read the period's calibration, and the simulation must too.
+        block = model.DBlock(
+            name="state scaled by a calibration value",
+            dynamics={
+                "c": model.Control(["a"]),
+                "u": lambda a, c: -((c - a) ** 2),
+                "a": lambda a, q: q * a,
+            },
+            reward={"u": "consumer"},
+        )
+        states_0 = grid.Grid.from_config({"a": {"min": 1.0, "max": 2.0, "count": 5}})
+
+        for q in (0.5, 1.5):
+            with self.subTest(q=q):
+                bp = bellman.BellmanPeriod(block, "beta", {"beta": 0.9, "q": q})
+                _, states = maliar.maliar_training_loop(
+                    bp,
+                    loss.EstimatedDiscountedLifetimeRewardLoss(bp, big_t=2),
+                    states_0,
+                    max_iterations=1,
+                    epochs_per_iteration=1,
+                    tolerance=1e-12,
+                    random_seed=TEST_SEED,
+                )
+
+                torch.testing.assert_close(
+                    states.to_dict()["a"], q * states_0.to_dict()["a"]
+                )
 
 
 class TestBellmanLossFunctions(unittest.TestCase):
@@ -717,7 +748,6 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
             bp,
             euler_loss_fn,
             states_0_n,
-            u3_calibration,
             shock_copies=2,
             max_iterations=25,
             tolerance=1e-6,
@@ -1031,7 +1061,6 @@ class TestU3OneSidedConstraintTraining(unittest.TestCase):
             bp,
             euler_loss_fn,
             states_0_n,
-            u3_calibration,
             shock_copies=2,
             max_iterations=15,
             tolerance=1e-6,
@@ -1557,7 +1586,6 @@ class _Case4LoopTestCase(unittest.TestCase):
             }
         )
         self.loss_fn = loss.EstimatedDiscountedLifetimeRewardLoss(self.bp, big_t=2)
-        self.calibration = case_4["calibration"]
 
 
 class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
@@ -1569,7 +1597,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 max_iterations=0,
                 random_seed=TEST_SEED,
             )
@@ -1580,7 +1607,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 max_iterations=-5,
                 random_seed=TEST_SEED,
             )
@@ -1591,7 +1617,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 tolerance=0,
                 random_seed=TEST_SEED,
             )
@@ -1602,7 +1627,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 tolerance=-1e-6,
                 random_seed=TEST_SEED,
             )
@@ -1614,7 +1638,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 lr=0.0,
                 random_seed=TEST_SEED,
             )
@@ -1625,7 +1648,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 lr=-0.001,
                 random_seed=TEST_SEED,
             )
@@ -1636,7 +1658,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 shock_copies=0,
                 random_seed=TEST_SEED,
             )
@@ -1647,7 +1668,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 simulation_steps=0,
                 random_seed=TEST_SEED,
             )
@@ -1658,7 +1678,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 network_width=0,
                 random_seed=TEST_SEED,
             )
@@ -1669,7 +1688,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 epochs_per_iteration=0,
                 random_seed=TEST_SEED,
             )
@@ -1680,7 +1698,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 None,  # ty: ignore[invalid-argument-type]
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 random_seed=TEST_SEED,
             )
 
@@ -1690,17 +1707,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 "not_a_function",  # ty: ignore[invalid-argument-type]
                 self.states,
-                self.calibration,
-                random_seed=TEST_SEED,
-            )
-
-    def test_none_parameters_raises(self):
-        with self.assertRaises(TypeError):
-            maliar.maliar_training_loop(
-                self.bp,
-                self.loss_fn,
-                self.states,
-                None,  # ty: ignore[invalid-argument-type]
                 random_seed=TEST_SEED,
             )
 
@@ -1714,7 +1720,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                     "m": torch.tensor([1.0]),
                     "g": torch.tensor([1.0]),
                 },  # ty: ignore[invalid-argument-type]
-                self.calibration,
                 random_seed=TEST_SEED,
             )
 
@@ -1732,7 +1737,6 @@ class TestMaliarHyperparameters(_Case4LoopTestCase):
             self.bp,
             self.loss_fn,
             self.states,
-            self.calibration,
             network_width=8,
             max_iterations=1,
             random_seed=TEST_SEED,
@@ -1741,7 +1745,6 @@ class TestMaliarHyperparameters(_Case4LoopTestCase):
             self.bp,
             self.loss_fn,
             self.states,
-            self.calibration,
             network_width=32,
             max_iterations=1,
             random_seed=TEST_SEED,
@@ -1764,7 +1767,6 @@ class TestMaliarStartingNetwork(_Case4LoopTestCase):
             self.bp,
             self.loss_fn,
             self.states,
-            self.calibration,
             max_iterations=1,
             epochs_per_iteration=epochs_per_iteration,
             random_seed=TEST_SEED,
@@ -1828,7 +1830,6 @@ class TestMaliarDivergence(_Case4LoopTestCase):
             self.bp,
             loss_fn,
             self.states,
-            self.calibration,
             max_iterations=5,
             tolerance=1e-12,
             epochs_per_iteration=self.epochs,
@@ -2095,7 +2096,6 @@ class TestValidationTypeChecks(unittest.TestCase):
                 bp,
                 lambda df, g: torch.tensor(0.0),
                 states,
-                {"beta": 0.9},
                 max_iterations=1.5,  # ty: ignore[invalid-argument-type]
             )
 

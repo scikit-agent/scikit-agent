@@ -127,7 +127,6 @@ def simulate_forward(
 def _validate_training_inputs(
     bellman_period,
     loss_function,
-    parameters,
     max_iterations,
     tolerance,
     shock_copies,
@@ -144,10 +143,6 @@ def _validate_training_inputs(
     if not callable(loss_function):
         raise TypeError(
             f"loss_function must be callable, got {type(loss_function).__name__}"
-        )
-    if parameters is None:
-        raise TypeError(
-            "parameters cannot be None; pass an empty dict if no parameters are needed"
         )
 
     for name, val in [
@@ -246,7 +241,6 @@ def maliar_training_loop(
     bellman_period: BellmanPeriod,
     loss_function: Callable,
     states_0_n: Grid,
-    parameters: dict,
     shock_copies: int = 2,
     max_iterations: int = 5,
     tolerance: float = 1e-6,
@@ -280,15 +274,15 @@ def maliar_training_loop(
     Parameters
     ----------
     bellman_period : BellmanPeriod
-        A model definition containing block dynamics and transitions.
+        A model definition containing block dynamics and transitions. Its
+        calibration supplies the parameter values of the forward simulation,
+        the same values the losses in :mod:`skagent.loss` read.
     loss_function : Callable
         The empirical risk function :math:`\Xi^n` from MMW JME'21. This
         function is passed to the neural network training routine as
         ``loss_function(decision_function, input_grid) -> loss_tensor``.
     states_0_n : Grid
         A panel of starting states for training. Must contain at least one state.
-    parameters : dict
-        Given parameters for the model.
     shock_copies : int, optional
         Number of shock copies to include in the training set
         :math:`\{\omega_i\}`. Must match the expected number of shock copies
@@ -341,7 +335,7 @@ def maliar_training_loop(
         simulation_steps < 1, network_width < 1, epochs_per_iteration < 1,
         lr <= 0, or states_0_n contains no states.
     TypeError
-        If bellman_period or parameters is None, loss_function is not
+        If bellman_period is None, loss_function is not
         callable, a count argument is not an integer, or states_0_n is not a
         Grid, or
         policy_net is not a BlockPolicyNet.
@@ -351,7 +345,6 @@ def maliar_training_loop(
     _validate_training_inputs(
         bellman_period,
         loss_function,
-        parameters,
         max_iterations,
         tolerance,
         shock_copies,
@@ -422,7 +415,7 @@ def maliar_training_loop(
             states,
             bellman_period,
             bpn.get_decision_function(),
-            parameters,
+            bellman_period.calibration,
             simulation_steps,
         )
         states = Grid.from_dict({k: v.detach() for k, v in next_states.items()})
