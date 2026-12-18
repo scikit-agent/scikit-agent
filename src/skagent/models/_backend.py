@@ -18,3 +18,8 @@ def exp(x):
 def log(x):
     """The natural logarithm of *x*, a torch tensor, a numpy array or a number."""
     return torch.log(x) if torch.is_tensor(x) else np.log(x)
+
+
+def clamp_min(x, lo):
+    """*x* raised to at least *lo*, a torch tensor, a numpy array or a number."""
+    return torch.clamp(x, min=lo) if torch.is_tensor(x) else np.maximum(x, lo)

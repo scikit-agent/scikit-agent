@@ -109,6 +109,7 @@ from scipy.stats import binom, norm
 
 from skagent.block import Control, DBlock, Entity, RBlock
 from skagent.distributions import Normal, Uniform
+from skagent.models._backend import exp
 
 Q = 1.0
 """What a subject gains by sharing, and the paper's own value throughout."""
@@ -174,7 +175,7 @@ def bounded_sharing_rule(sigma):
     callable
         A rule of ``(b, p)``, returning 1.0 where the subject shares.
     """
-    return lambda b, p: (np.exp(p) < 1 + sigma) * 1.0
+    return lambda b, p: (exp(p) < 1 + sigma) * 1.0
 
 
 def estimate(c, d, a_mean):
@@ -266,7 +267,7 @@ bounded_privacy_cost_block = DBlock(
     # The paper's Figure 5 utility: a lognormal privacy cost that more noise
     # always reduces, so a subject's gain from sharing is bounded by what it is
     # worth rather than unbounded as the noise vanishes.
-    dynamics={"u": lambda c, p, sigma: c * (1 - np.exp(p) / (1 + sigma))},
+    dynamics={"u": lambda c, p, sigma: c * (1 - exp(p) / (1 + sigma))},
     reward={"u": "subject"},
 )
 
