@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+import torch
 
 import skagent.models.krusell_smith as ks
 from skagent.models.aiyagari import savings_rate_for
@@ -88,3 +89,27 @@ class TestTheStructure:
     def test_one_household_class_across_two_blocks(self):
         assert set(ks.krusell_smith_block.entities()) == {"household"}
         assert ks.krusell_smith_block.agent_populations() == {"household": "household"}
+
+
+class TestTheTorchPath:
+    def test_the_period_agrees_with_numpy_and_differentiates_in_every_state(self):
+        rng = np.random.default_rng(0)
+        n = 50
+        arrival = {"a": rng.uniform(1, 9, n), "y": rng.normal(0, 0.2, n), "Z": 0.01}
+        shocks = {"eps_y": rng.normal(0, 0.05, n), "eps_Z": 0.0}
+        calibration = ks.paper_calibration(size=n)
+        rule = {"c": lambda w, y, K, Z: 0.8 * w}
+
+        expected = ks.krusell_smith_block.transition(
+            calibration | arrival | shocks, rule
+        )
+        tracked = {
+            s: torch.tensor(v, dtype=torch.float64, requires_grad=True)
+            for s, v in arrival.items()
+        }
+        shocks = {s: torch.tensor(v, dtype=torch.float64) for s, v in shocks.items()}
+        got = ks.krusell_smith_block.transition(calibration | tracked | shocks, rule)
+
+        assert got["u"].detach().numpy() == pytest.approx(expected["u"])
+        gradients = torch.autograd.grad(got["u"].sum(), list(tracked.values()))
+        assert all(torch.isfinite(g).all() for g in gradients)

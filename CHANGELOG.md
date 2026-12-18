@@ -81,6 +81,10 @@ and this project adheres to
 
 ### Fixed
 
+- `skagent.models.aiyagari` and `skagent.models.krusell_smith` evaluate on torch
+  tensors that require grad. Their `np.exp` and `np.log` raised there, so
+  Krusell-Smith's Euler residual could not be computed, nor Aiyagari's under log
+  utility.
 - A `Net` built with `init_seed` leaves the global RNG as it found it. Before,
   `torch.nn.Linear`'s own draws at construction advanced it.
 
