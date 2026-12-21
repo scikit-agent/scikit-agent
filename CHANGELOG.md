@@ -93,6 +93,7 @@ and this project adheres to
   state on the grid, not only assets. The old name still works and warns.
 
 ### Fixed
+
 - `BellmanPeriod`'s gradients, and so `estimate_euler_residual`,
   `estimate_bellman_foc_residual` and the losses built on them, refuse a
   derivative that runs through an equation reducing over an entity class, such
