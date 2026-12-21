@@ -38,9 +38,21 @@ and this project adheres to
 
 - A gallery page under Algorithms that solves the Aiyagari economy's mean-field
   equilibrium with `solve_mean_field` and shows income risk raising capital.
+- `train_block_nn` takes a function as `inputs` and calls it at every epoch for
+  a new training grid. `maliar_training_loop` takes a function as `states_0_n`,
+  a state sampler called at every epoch in place of forward simulation, as in
+  Maliar, Maliar and Winant (2021, Section 4).
+
+- Training settings of Maliar, Maliar and Winant (2021), each opt-in: `Net`
+  accepts `activation="leaky_relu"` and `init_scheme="glorot_he_uniform"`
+  (Glorot-uniform weights, He-uniform biases), and `maliar_training_loop` takes
+  `grad_clip`, which `None` turns off. Defaults are unchanged.
 
 ### Changed
 
+- `maliar_training_loop` draws new shocks at every epoch, where it drew them
+  once per iteration, following Step 2 of Maliar, Maliar and Winant's Algorithm
+  1. Trained networks differ from earlier releases at the same seed.
 - `Grid.from_dict` moves its values to the training device by default, as
   `Grid.from_config` does. Before, a grid built from a dict failed inside the
   model's own equations on a GPU. Pass `torched=False` for the old behaviour.
@@ -51,6 +63,12 @@ and this project adheres to
 - `vfi.value_array_to_function` interpolates a one-axis continuation with numpy
   rather than `RegularGridInterpolator`: the same values, at a fraction of the
   cost per call.
+
+- `maliar_training_loop` no longer takes `parameters`; drop the fourth
+  positional argument from calls. It simulates the next training states with
+  `bellman_period.calibration`, as its losses do. Before, the simulation used
+  `parameters`, so a call whose `parameters` differed from the period's
+  calibration trained and simulated under different values.
 
 ### Added
 
@@ -91,6 +109,12 @@ and this project adheres to
   as `K = a.mean()`. Taken per sample, it returned the sum of every instance's
   effect on the aggregate, which is no solution concept. The Euler residual now
   differentiates only through the arrival states its control reaches.
+- `skagent.models.aiyagari` and `skagent.models.krusell_smith` evaluate on torch
+  tensors that require grad. Their `np.exp` and `np.log` raised there, so
+  Krusell-Smith's Euler residual could not be computed, nor Aiyagari's under log
+  utility.
+- A `Net` built with `init_seed` leaves the global RNG as it found it. Before,
+  `torch.nn.Linear`'s own draws at construction advanced it.
 
 - `estimate_euler_residual`, and so `EulerEquationLoss`, differentiates each
   control's residual against its deciding agent's payoff. Before, every control
@@ -134,6 +158,14 @@ and this project adheres to
   naming the iteration. It used to carry on: on the next iteration the trainer
   stopped at epoch 0 without changing the weights, and the loop reported the
   zero parameter change as convergence (#371).
+- Documentation of the Maliar method now matches the code. The user guide called
+  the constrained Euler loss unbiased; it states the bias (#372). It and the
+  gallery example said the Bellman loss identifies the policy's level where the
+  Euler loss cannot; both have the same exact zeros where no bound binds, and at
+  `foc_weight=0` the Bellman loss does not identify the policy at all.
+  Docstrings now say that `EulerEquationLoss`'s `weight` is one scalar, that
+  `fischer_burmeister`'s arguments need not share units, and that
+  `maliar_training_loop` accepts a `BlockPolicyValueNet`.
 
 ## [0.2.0] - 2026-09-30
 

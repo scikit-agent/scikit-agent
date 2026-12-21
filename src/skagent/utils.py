@@ -193,9 +193,14 @@ def fischer_burmeister(
     Parameters
     ----------
     a : torch.Tensor
-        First argument (e.g., slack variable :math:`1 - c/w`).
+        First argument, a quantity that must be nonnegative.
+        :class:`~skagent.loss.EulerEquationLoss` passes an optimality-condition
+        residual, in the units of the reward's marginal, or a slack.
     h : torch.Tensor
-        Second argument (e.g., unit-free Lagrange multiplier).
+        Second argument, the complementary quantity. The loss passes a slack, in
+        the units of the control, or a nested Fischer-Burmeister term. The two
+        arguments need not share units, and their relative scale moves the
+        zero of the regularized function.
     eps : float, optional
         Regularization constant added inside the square root to keep the
         gradient finite at the origin. At the default ``eps=1e-12``,
@@ -298,8 +303,8 @@ def compute_gradients_for_tensors(
             )
 
     def _zeros(var_tensor: torch.Tensor) -> torch.Tensor:
-        # Under create_graph=True the zero must stay graph-connected so
-        # higher-order differentiation through it remains possible.
+        # Under create_graph=True the zero must be connected to the graph, for
+        # higher-order differentiation through it.
         return var_tensor * 0 if create_graph else torch.zeros_like(var_tensor)
 
     gradients: dict[str, dict[str, torch.Tensor]] = {}
@@ -307,7 +312,8 @@ def compute_gradients_for_tensors(
         gradients[tensor_sym] = {}
         for var_name, var_tensor in wrt.items():
             if not target_tensor.requires_grad:
-                # The target has no graph at all, so every partial is zero.
+                # The target does not depend on any variable, so every
+                # partial is zero.
                 gradients[tensor_sym][var_name] = _zeros(var_tensor)
                 continue
 

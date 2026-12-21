@@ -10,6 +10,7 @@ import skagent.loss as loss
 import skagent.block as model
 import torch
 import unittest
+from unittest import mock
 from skagent.ann import BlockPolicyNet, BlockPolicyValueNet, train_block_nn
 from skagent.distributions import Normal
 from skagent.models.benchmarks import (
@@ -150,7 +151,6 @@ class TestMaliarTrainingLoop(unittest.TestCase):
             case_4["bp"],
             edlrl,
             states_0_n,
-            case_4["calibration"],
             simulation_steps=2,
             random_seed=TEST_SEED,  # Fixed seed for deterministic training
             max_iterations=3,
@@ -161,6 +161,38 @@ class TestMaliarTrainingLoop(unittest.TestCase):
         # testing for the states converged on the ergodic distribution
         # note we actual expect these to diverge up to Uniform[-1, 1] shocks.
         self.assertTrue(torch.allclose(sd["m"], sd["g"], atol=2.5))
+
+    def test_forward_simulation_uses_the_period_calibration(self):
+        # The next state is q * a whatever the control. After one simulation
+        # step, the returned states show which q the loop simulated with. The
+        # losses read the period's calibration, and the simulation must too.
+        block = model.DBlock(
+            name="state scaled by a calibration value",
+            dynamics={
+                "c": model.Control(["a"]),
+                "u": lambda a, c: -((c - a) ** 2),
+                "a": lambda a, q: q * a,
+            },
+            reward={"u": "consumer"},
+        )
+        states_0 = grid.Grid.from_config({"a": {"min": 1.0, "max": 2.0, "count": 5}})
+
+        for q in (0.5, 1.5):
+            with self.subTest(q=q):
+                bp = bellman.BellmanPeriod(block, "beta", {"beta": 0.9, "q": q})
+                _, states = maliar.maliar_training_loop(
+                    bp,
+                    loss.EstimatedDiscountedLifetimeRewardLoss(bp, big_t=2),
+                    states_0,
+                    max_iterations=1,
+                    epochs_per_iteration=1,
+                    tolerance=1e-12,
+                    random_seed=TEST_SEED,
+                )
+
+                torch.testing.assert_close(
+                    states.to_dict()["a"], q * states_0.to_dict()["a"]
+                )
 
 
 class TestBellmanLossFunctions(unittest.TestCase):
@@ -575,8 +607,8 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
             f"Got MSE = {mse_residual:.6e}",
         )
 
-    # Euler-only training under-identifies the level, so this file does not test
-    # it. The value head recovers the level within 5 percent on average: see
+    # No Euler-only test on U-2: no bound binds there to fix the policy's level.
+    # Bellman training on U-2 is held to 5 percent on average in
     # test_maliar_training_loop_u2_analytical.
 
     def test_maliar_training_loop_u2_analytical(self):
@@ -592,9 +624,8 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
 
         Uses a shared-backbone BlockPolicyValueNet so that a single optimizer
         updates both the policy head and the value head simultaneously. The
-        value head pins down the consumption LEVEL via the Bellman equation
-        V(m) = u(c) + β E[V(m')], resolving the level-identification problem
-        inherent in pure Euler equation training.
+        value head supplies the value function in the Bellman equation
+        V(m) = u(c) + β E[V(m')].
         """
 
         # Get U-2 benchmark model
@@ -613,8 +644,8 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
         pvnet = BlockPolicyValueNet(bp, width=32)
 
         # Bellman equation loss using the value head of the same network.
-        # foc_weight=1.0 adds the FOC term (Maliar et al. 2021, eq. 14)
-        # for faster convergence.
+        # foc_weight=1.0 adds the FOC term (Maliar et al. 2021, eq. 14). At 0
+        # any policy paired with its own value zeroes the Bellman residual.
         bellman_loss_fn = loss.BellmanEquationLoss(
             bp, value_function=pvnet.get_value_function(), foc_weight=1.0
         )
@@ -651,9 +682,8 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
         mean_rel_error = rel_error.mean().item()
         max_rel_error = rel_error.max().item()
 
-        # The value function anchors the consumption level (Euler-only training
-        # leaves it indeterminate). The error is near-uniform across the grid, so
-        # we assert a pointwise max bound, not just the mean.
+        # The error is near-uniform across the grid, so we assert a pointwise
+        # max bound as well as the mean.
         self.assertLess(
             mean_rel_error,
             0.05,
@@ -699,11 +729,12 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
         # Create BellmanPeriod
         bp = bellman.BellmanPeriod(u3_block, "DiscFac", u3_calibration, rng=rng)
 
-        # Create initial states grid (normalized assets)
-        # Use wider range to test both constrained and unconstrained regions
+        # The wide range covers the constrained and unconstrained regions. It
+        # holds 64 states, the batch size of MMW (2021, Section 4); a panel of 25 scatters
+        # too sparsely for the policy between its points to stay monotone.
         states_0_n = grid.Grid.from_config(
             {
-                "a": {"min": 0.5, "max": 10.0, "count": 25},
+                "a": {"min": 0.5, "max": 10.0, "count": 64},
             }
         )
 
@@ -719,7 +750,6 @@ class TestEulerResidualsBenchmarks(unittest.TestCase):
             bp,
             euler_loss_fn,
             states_0_n,
-            u3_calibration,
             shock_copies=2,
             max_iterations=25,
             tolerance=1e-6,
@@ -1033,7 +1063,6 @@ class TestU3OneSidedConstraintTraining(unittest.TestCase):
             bp,
             euler_loss_fn,
             states_0_n,
-            u3_calibration,
             shock_copies=2,
             max_iterations=15,
             tolerance=1e-6,
@@ -1110,54 +1139,35 @@ class TestD4ConstrainedEulerVFI(unittest.TestCase):
     anchor.
     """
 
-    @pytest.mark.oracle
-    def test_d4_euler_fb_matches_vfi_within_one_percent(self):
-        torch.manual_seed(TEST_SEED)
-
-        d4_block = get_benchmark_model("D-4")
-        d4_calibration = get_benchmark_calibration("D-4")
-        d4_reference = get_reference_policy("D-4")
-
-        # D-4 is deterministic, so the period has no shocks to resolve.
-        bp = bellman.BellmanPeriod(d4_block, "DiscFac", d4_calibration)
-
-        # Policy-only network (Euler method, no value head).
-        policy_net = BlockPolicyNet(bp, width=64, init_seed=TEST_SEED)
-        euler_loss_fn = loss.EulerEquationLoss(bp, constrained=True)
-
-        R = d4_calibration["R"]
-        y = d4_calibration["y"]
+    def setUp(self):
+        self.calibration = get_benchmark_calibration("D-4")
+        # D-4 is deterministic: the period declares an empty set of shocks.
+        self.bp = bellman.BellmanPeriod(
+            get_benchmark_model("D-4"), "DiscFac", self.calibration
+        )
         # Train on arrival assets a so cash-on-hand m = R*a + y spans [1, 9],
-        # covering the binding (low m) and slack (high m) regions. Fresh uniform
-        # resampling each step is Maliar all-domain training, not a fixed grid.
-        a_lo, a_hi = (1.0 - y) / R, (9.0 - y) / R
-        # 5000 steps is past the knee: the mean gap clears 1% by ~2000 steps and
-        # the pointwise max at the constraint kink settles to ~0.7-1.2%. Measured
-        # here: mean = 0.30%, max = 0.83% vs the VFI oracle.
-        optimizer = None
-        for _ in range(5000):
-            train_grid = grid.Grid.from_dict(
-                {"a": torch.empty(256, device=device).uniform_(a_lo, a_hi)}
-            )
-            policy_net, _, optimizer = train_block_nn(
-                policy_net,
-                train_grid,
-                euler_loss_fn,
-                epochs=1,
-                lr=1e-2,
-                optimizer=optimizer,
-                verbose=False,
-            )
+        # covering the binding (low m) and slack (high m) regions.
+        R, y = self.calibration["R"], self.calibration["y"]
+        self.a_lo, self.a_hi = (1.0 - y) / R, (9.0 - y) / R
 
-        decision_fn = policy_net.get_decision_function()
-        test_a = torch.linspace(a_lo, a_hi, 80, device=device)
-        test_states = {"a": test_a}
+    def _draw_states(self, n=256):
+        """Draw *n* arrival-asset states uniformly over the training interval."""
+        a = torch.empty(n, device=device).uniform_(self.a_lo, self.a_hi)
+        return grid.Grid.from_dict({"a": a})
+
+    def _assert_matches_vfi(self, policy_net):
+        """Hold a trained policy to the VFI oracle on 80 evenly spaced states."""
+        test_states = {"a": torch.linspace(self.a_lo, self.a_hi, 80, device=device)}
 
         # Compare against the VFI oracle through the same helper used for the
         # analytical-solution tests, so the constrained Euler method is held to
         # the identical comparison as every other solution method.
         rel_error = policy_rel_error_of(
-            decision_fn, d4_reference, test_states, {}, d4_calibration
+            policy_net.get_decision_function(),
+            get_reference_policy("D-4"),
+            test_states,
+            {},
+            self.calibration,
         )
         mean_rel_error = rel_error.mean().item()
         max_rel_error = rel_error.max().item()
@@ -1177,6 +1187,48 @@ class TestD4ConstrainedEulerVFI(unittest.TestCase):
             f"Euler+FB pointwise gap to VFI should stay tight even at the "
             f"constraint kink. Got max relative error: {max_rel_error:.4%}",
         )
+
+    @pytest.mark.oracle
+    def test_d4_euler_fb_matches_vfi_within_one_percent(self):
+        torch.manual_seed(TEST_SEED)
+
+        # Policy-only network (Euler method, no value head).
+        policy_net = BlockPolicyNet(self.bp, width=64, init_seed=TEST_SEED)
+        euler_loss_fn = loss.EulerEquationLoss(self.bp, constrained=True)
+
+        # A new uniform draw at each of 5000 steps, past the knee: the mean gap
+        # clears 1% by ~2000 steps and the max at the constraint kink settles to
+        # ~0.7-1.2%. Measured here: mean = 0.30%, max = 0.83% vs the VFI oracle.
+        policy_net, _, _ = train_block_nn(
+            policy_net,
+            self._draw_states,
+            euler_loss_fn,
+            epochs=5000,
+            lr=1e-2,
+            verbose=False,
+        )
+
+        self._assert_matches_vfi(policy_net)
+
+    @pytest.mark.oracle
+    def test_the_loop_with_a_state_sampler_matches_vfi(self):
+        # The loop draws states from a sampler at every epoch, as MMW (2021,
+        # Section 4) do. 20 x 250 epochs match the 5000 steps above; 256 states
+        # per draw passed 10 of 10 seeds, MMW's 64 only 6 of 9 at this budget.
+        policy_net = BlockPolicyNet(self.bp, width=64, init_seed=TEST_SEED)
+        trained, _ = maliar.maliar_training_loop(
+            self.bp,
+            loss.EulerEquationLoss(self.bp, constrained=True),
+            self._draw_states,
+            max_iterations=20,
+            tolerance=1e-12,
+            epochs_per_iteration=250,
+            lr=1e-2,
+            random_seed=TEST_SEED,
+            policy_net=policy_net,
+        )
+
+        self._assert_matches_vfi(trained)
 
 
 class TestBilateralFischerBurmeister(unittest.TestCase):
@@ -1559,7 +1611,6 @@ class _Case4LoopTestCase(unittest.TestCase):
             }
         )
         self.loss_fn = loss.EstimatedDiscountedLifetimeRewardLoss(self.bp, big_t=2)
-        self.calibration = case_4["calibration"]
 
 
 class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
@@ -1571,7 +1622,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 max_iterations=0,
                 random_seed=TEST_SEED,
             )
@@ -1582,7 +1632,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 max_iterations=-5,
                 random_seed=TEST_SEED,
             )
@@ -1593,7 +1642,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 tolerance=0,
                 random_seed=TEST_SEED,
             )
@@ -1604,7 +1652,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 tolerance=-1e-6,
                 random_seed=TEST_SEED,
             )
@@ -1616,7 +1663,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 lr=0.0,
                 random_seed=TEST_SEED,
             )
@@ -1627,7 +1673,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 lr=-0.001,
                 random_seed=TEST_SEED,
             )
@@ -1638,7 +1683,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 shock_copies=0,
                 random_seed=TEST_SEED,
             )
@@ -1649,7 +1693,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 simulation_steps=0,
                 random_seed=TEST_SEED,
             )
@@ -1660,7 +1703,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 network_width=0,
                 random_seed=TEST_SEED,
             )
@@ -1671,7 +1713,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 epochs_per_iteration=0,
                 random_seed=TEST_SEED,
             )
@@ -1682,7 +1723,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 None,  # ty: ignore[invalid-argument-type]
                 self.loss_fn,
                 self.states,
-                self.calibration,
                 random_seed=TEST_SEED,
             )
 
@@ -1692,17 +1732,6 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                 self.bp,
                 "not_a_function",  # ty: ignore[invalid-argument-type]
                 self.states,
-                self.calibration,
-                random_seed=TEST_SEED,
-            )
-
-    def test_none_parameters_raises(self):
-        with self.assertRaises(TypeError):
-            maliar.maliar_training_loop(
-                self.bp,
-                self.loss_fn,
-                self.states,
-                None,  # ty: ignore[invalid-argument-type]
                 random_seed=TEST_SEED,
             )
 
@@ -1716,7 +1745,18 @@ class TestMaliarTrainingLoopValidation(_Case4LoopTestCase):
                     "m": torch.tensor([1.0]),
                     "g": torch.tensor([1.0]),
                 },  # ty: ignore[invalid-argument-type]
-                self.calibration,
+                random_seed=TEST_SEED,
+            )
+
+    def test_sampler_returning_no_grid_raises(self):
+        with self.assertRaisesRegex(TypeError, "Grid.*dict"):
+            maliar.maliar_training_loop(
+                self.bp,
+                self.loss_fn,
+                lambda: {
+                    "m": torch.tensor([1.0]),
+                    "g": torch.tensor([1.0]),
+                },  # ty: ignore[invalid-argument-type]
                 random_seed=TEST_SEED,
             )
 
@@ -1734,7 +1774,6 @@ class TestMaliarHyperparameters(_Case4LoopTestCase):
             self.bp,
             self.loss_fn,
             self.states,
-            self.calibration,
             network_width=8,
             max_iterations=1,
             random_seed=TEST_SEED,
@@ -1743,7 +1782,6 @@ class TestMaliarHyperparameters(_Case4LoopTestCase):
             self.bp,
             self.loss_fn,
             self.states,
-            self.calibration,
             network_width=32,
             max_iterations=1,
             random_seed=TEST_SEED,
@@ -1766,7 +1804,6 @@ class TestMaliarStartingNetwork(_Case4LoopTestCase):
             self.bp,
             self.loss_fn,
             self.states,
-            self.calibration,
             max_iterations=1,
             epochs_per_iteration=epochs_per_iteration,
             random_seed=TEST_SEED,
@@ -1803,6 +1840,151 @@ class TestMaliarStartingNetwork(_Case4LoopTestCase):
             self._loop(policy_net=torch.nn.Linear(2, 1))
 
 
+class TestMaliarGradClip(_Case4LoopTestCase):
+    """The loop's grad_clip reaches the gradient-norm clip in train_block_nn."""
+
+    lr = 0.001
+
+    def _first_step(self, grad_clip):
+        """Largest parameter change over one epoch of one iteration."""
+        start = BlockPolicyNet(self.bp, width=8, init_seed=TEST_SEED)
+        before = [p.detach().clone() for p in start.parameters()]
+        maliar.maliar_training_loop(
+            self.bp,
+            self.loss_fn,
+            self.states,
+            max_iterations=1,
+            epochs_per_iteration=1,
+            lr=self.lr,
+            random_seed=TEST_SEED,
+            policy_net=start,
+            grad_clip=grad_clip,
+        )
+        return max(
+            (b - p.detach()).abs().max().item()
+            for b, p in zip(before, start.parameters())
+        )
+
+    def test_grad_clip_reaches_the_optimizer_step(self):
+        # Adam's first step moves each parameter by lr * g / (|g| + 1e-8). A
+        # gradient clipped to norm 1e-12 caps that at lr * 1e-4; unclipped,
+        # the largest component moves by nearly lr.
+        self.assertLess(self._first_step(grad_clip=1e-12), self.lr * 1e-4)
+        self.assertGreater(self._first_step(grad_clip=None), 0.5 * self.lr)
+
+    def test_zero_grad_clip_raises(self):
+        # 0 is rejected rather than read as "no clipping"; None turns it off.
+        with self.assertRaisesRegex(ValueError, "grad_clip"):
+            self._first_step(grad_clip=0.0)
+
+    def test_zero_grad_clip_raises_before_the_loop_seeds_torch(self):
+        # Validation runs before random_seed reseeds the global RNG, so an
+        # invalid grad_clip leaves the caller's RNG state as it was.
+        state = torch.get_rng_state()
+        with self.assertRaisesRegex(ValueError, "grad_clip"):
+            maliar.maliar_training_loop(
+                self.bp,
+                self.loss_fn,
+                self.states,
+                random_seed=TEST_SEED + 1,
+                grad_clip=0.0,
+            )
+        self.assertTrue(torch.equal(state, torch.get_rng_state()))
+
+
+class TestMaliarFreshDraws(_Case4LoopTestCase):
+    """Every epoch trains on a new draw of the shocks, and of the states if sampled."""
+
+    epochs = 3
+
+    def _recording_loss(self, seen):
+        """Return the case_4 loss, recording the grid passed to it at each epoch."""
+
+        def loss_fn(df, givens):
+            seen.append({sym: givens[sym].detach().clone() for sym in givens.labels})
+            return self.loss_fn(df, givens)
+
+        return loss_fn
+
+    def _loop(self, states, seen, max_iterations=1):
+        return maliar.maliar_training_loop(
+            self.bp,
+            self._recording_loss(seen),
+            states,
+            max_iterations=max_iterations,
+            tolerance=1e-12,
+            epochs_per_iteration=self.epochs,
+            random_seed=TEST_SEED,
+        )
+
+    def _sampler(self, drawn):
+        """Return a state sampler whose k-th draw puts every state at k."""
+
+        def sample():
+            k = float(len(drawn) + 1)
+            drawn.append(
+                grid.Grid.from_dict(
+                    {"m": torch.full((4,), k), "g": torch.full((4,), k)}
+                )
+            )
+            return drawn[-1]
+
+        return sample
+
+    def test_each_epoch_of_an_iteration_sees_new_shocks(self):
+        seen = []
+        self._loop(self.states, seen)
+
+        self.assertEqual(len(seen), self.epochs)
+        for sym in ("theta_0", "psi_0", "theta_1", "psi_1"):
+            for i in range(self.epochs):
+                for j in range(i + 1, self.epochs):
+                    self.assertFalse(
+                        torch.equal(seen[i][sym], seen[j][sym]),
+                        f"epochs {i} and {j} share the draw of {sym}",
+                    )
+
+    def test_a_panel_holds_its_states_within_an_iteration(self):
+        seen = []
+        self._loop(self.states, seen)
+
+        for epoch_grid in seen:
+            for sym in ("m", "g"):
+                self.assertTrue(torch.equal(epoch_grid[sym], self.states[sym]))
+
+    def test_a_state_sampler_supplies_each_epochs_states(self):
+        drawn, seen = [], []
+        with mock.patch.object(maliar, "simulate_forward") as simulate:
+            self._loop(self._sampler(drawn), seen, max_iterations=2)
+
+        # A sampler replaces the forward simulation of a panel.
+        simulate.assert_not_called()
+        self.assertEqual(len(seen), 2 * self.epochs)
+        for epoch, epoch_grid in enumerate(seen):
+            for sym in ("m", "g"):
+                self.assertTrue(
+                    torch.equal(epoch_grid[sym], drawn[epoch][sym]),
+                    f"epoch {epoch} trained on {sym}={epoch_grid[sym]}",
+                )
+            self.assertIn("theta_0", epoch_grid)
+
+    def test_a_sampler_run_returns_a_new_draw_of_states(self):
+        drawn = []
+        _, states = self._loop(self._sampler(drawn), [])
+
+        self.assertEqual(len(drawn), self.epochs + 1)
+        self.assertIs(states, drawn[-1])
+
+    def test_a_sampler_run_still_checks_the_policy_net(self):
+        with self.assertRaisesRegex(TypeError, "BlockPolicyNet"):
+            maliar.maliar_training_loop(
+                self.bp,
+                self.loss_fn,
+                self._sampler([]),
+                policy_net=torch.nn.Linear(2, 1),
+            )
+
+
 class TestMaliarDivergence(_Case4LoopTestCase):
     """A non-finite loss must end the loop as a failure, never as convergence."""
 
@@ -1830,7 +2012,6 @@ class TestMaliarDivergence(_Case4LoopTestCase):
             self.bp,
             loss_fn,
             self.states,
-            self.calibration,
             max_iterations=5,
             tolerance=1e-12,
             epochs_per_iteration=self.epochs,
@@ -2097,7 +2278,6 @@ class TestValidationTypeChecks(unittest.TestCase):
                 bp,
                 lambda df, g: torch.tensor(0.0),
                 states,
-                {"beta": 0.9},
                 max_iterations=1.5,  # ty: ignore[invalid-argument-type]
             )
 

@@ -50,6 +50,13 @@ class TestNet:
         assert net.activations[0] != net.activations[1]
         assert net.activations[1] != net.activations[2]
 
+    def test_leaky_relu_activation_keeps_slope_one_hundredth(self):
+        """'leaky_relu' is the identity above zero and 0.01 x below it."""
+        net = Net(self.n_inputs, self.n_outputs, activation="leaky_relu")
+        x = torch.linspace(-3.0, 3.0, 13, device=device)
+        expected = torch.where(x > 0, x, 0.01 * x)
+        torch.testing.assert_close(net.activations[0](x), expected, rtol=0, atol=0)
+
     def test_activation_list_length_mismatch(self):
         """Test that wrong number of activations raises error."""
         with pytest.raises(ValueError):

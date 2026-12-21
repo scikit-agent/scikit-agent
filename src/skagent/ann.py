@@ -17,9 +17,37 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 _ACTIVATIONS = {
     "silu": torch.nn.functional.silu,
     "relu": torch.nn.functional.relu,
+    "leaky_relu": torch.nn.functional.leaky_relu,
     "tanh": torch.nn.functional.tanh,
     "sigmoid": torch.nn.functional.sigmoid,
     "identity": None,
+}
+
+
+def _init_normal(layer):
+    """Draw weights from N(0, 0.05^2) and set biases to zero."""
+    torch.nn.init.normal_(layer.weight, mean=0.0, std=0.05)
+    if layer.bias is not None:
+        torch.nn.init.zeros_(layer.bias)
+
+
+def _init_glorot_he_uniform(layer):
+    """Draw Glorot-uniform weights and He-uniform biases, as TensorFlow does.
+
+    He uniform needs a fan, which a bias vector lacks. TensorFlow uses the
+    vector's length, the layer's output count, and the bias bound is then
+    sqrt(6 / out_features).
+    """
+    torch.nn.init.xavier_uniform_(layer.weight)
+    if layer.bias is not None:
+        bound = math.sqrt(6.0 / layer.bias.numel())
+        torch.nn.init.uniform_(layer.bias, -bound, bound)
+
+
+# Initialization schemes a Net accepts by name, each applied to every Linear.
+_INIT_SCHEMES = {
+    "normal": _init_normal,
+    "glorot_he_uniform": _init_glorot_he_uniform,
 }
 
 # Output transforms a Net accepts by name; see _apply_output_transform.
@@ -231,7 +259,7 @@ class BellmanPeriodMixin:
 
 
 class Net(torch.nn.Module):
-    """
+    r"""
     A flexible feedforward neural network with configurable architecture.
 
     Parameters
@@ -251,7 +279,9 @@ class Net(torch.nn.Module):
         - callable: Custom activation function
         - None: No activation (identity function)
 
-        Available activations: 'silu', 'relu', 'tanh', 'sigmoid', 'identity'
+        Available activations: 'silu', 'relu', 'leaky_relu', 'tanh', 'sigmoid',
+        'identity'. 'leaky_relu' is :func:`torch.nn.functional.leaky_relu` with
+        torch's default negative slope of 0.01.
         Default is 'silu'.
     transform : str, list, callable, or None, optional
         Transformation to apply to outputs. Options:
@@ -262,6 +292,34 @@ class Net(torch.nn.Module):
 
         Available transforms: 'sigmoid', 'exp', 'tanh', 'relu', 'softplus', 'softmax', 'abs', 'square', 'identity'
         Default is None.
+    init_seed : int or None, optional
+        Seed for the initial weights, drawn from a fork of the CPU RNG, so
+        the global RNG state is the same after construction as before.
+        Default is None, which draws from the global RNG.
+    copy_weights_from : Net or None, optional
+        A network of the same architecture whose parameters are copied over
+        the initial weights. Default is None.
+    init_scheme : str, optional
+        Name of the initialization applied to every linear layer:
+
+        - 'normal': weights from :math:`N(0, 0.05^2)`, biases zero.
+        - 'glorot_he_uniform': Glorot (Xavier) uniform weights, bounded by
+          :math:`\pm\sqrt{6 / (n_\text{in} + n_\text{out})}`, and He uniform
+          biases, bounded by :math:`\pm\sqrt{6 / n_\text{out}}`, where
+          :math:`n_\text{in}` and :math:`n_\text{out}` are the layer's input
+          and output counts. This is the initialization of Maliar, Maliar and
+          Winant (2021, section 4.2). He uniform needs a fan, which a bias
+          vector lacks; TensorFlow, in which they wrote their code, uses the
+          vector's length :math:`n_\text{out}`, and so does this scheme.
+
+        Default is 'normal'.
+
+    Raises
+    ------
+    ValueError
+        If *n_layers* is outside 1 to 10, an activation is not recognized, a
+        list of activations does not have *n_layers* entries, or
+        *init_scheme* is not one of the names above.
     """
 
     def __init__(
@@ -274,6 +332,7 @@ class Net(torch.nn.Module):
         transform=None,
         init_seed=None,
         copy_weights_from=None,
+        init_scheme="normal",
     ):
         super().__init__()
 
@@ -287,29 +346,34 @@ class Net(torch.nn.Module):
         self.n_layers = n_layers
         self.transform = transform
         self.init_seed = init_seed
+        self.init_scheme = init_scheme
         # copy_weights_from is used below but never stored: assigning a Module
         # to an attribute registers it as a submodule, and its parameters
         # would then count as this network's.
 
         self._set_activations(activation, n_layers)
 
-        # Build network layers
-        self.layers = torch.nn.ModuleList()
+        # torch.nn.Linear draws default weights when created. A seeded network
+        # builds and draws inside a fork of the CPU RNG, and the global state
+        # comes back unchanged.
+        with torch.random.fork_rng(devices=[], enabled=init_seed is not None):
+            # Build network layers
+            self.layers = torch.nn.ModuleList()
 
-        # First hidden layer
-        self.layers.append(torch.nn.Linear(n_inputs, width))
+            # First hidden layer
+            self.layers.append(torch.nn.Linear(n_inputs, width))
 
-        # Additional hidden layers
-        for _ in range(n_layers - 1):
-            self.layers.append(torch.nn.Linear(width, width))
+            # Additional hidden layers
+            for _ in range(n_layers - 1):
+                self.layers.append(torch.nn.Linear(width, width))
 
-        # Output layer, plus any heads a subclass adds before the weights are
-        # drawn, so a seeded initialisation covers them too
-        self.output = torch.nn.Linear(width, n_outputs)
-        self._add_heads(width)
+            # Build the output layer and any subclass heads before drawing the
+            # weights; a seeded initialization then covers them too.
+            self.output = torch.nn.Linear(width, n_outputs)
+            self._add_heads(width)
 
-        # Initialize weights first (before device placement)
-        self._init_weights(init_seed)
+            # Initialize weights first (before device placement)
+            self._init_weights(init_seed, init_scheme)
 
         # Copy weights AFTER initialization if requested
         if copy_weights_from is not None:
@@ -334,25 +398,27 @@ class Net(torch.nn.Module):
         self.activations = [_activation_fn(act) for act in activation]
         self.activation_is_identity = [fn is None for fn in self.activations]
 
-    def _init_weights(self, init_seed):
-        """Draw the initial weights, under *init_seed* if one is given.
+    def _init_weights(self, init_seed, init_scheme):
+        """Draw the initial weights by *init_scheme*, under *init_seed* if given.
 
-        The global RNG state is restored afterwards, so seeding one network's
-        initialisation leaves every later draw where it would have been.
+        A seed reseeds the CPU RNG, which the constructor has forked, so
+        seeding one network's initialization leaves every later draw where it
+        would have been.
         """
+        if init_scheme not in _INIT_SCHEMES:
+            raise ValueError(
+                f"init_scheme must be one of {sorted(_INIT_SCHEMES)}, "
+                f"got {init_scheme!r}"
+            )
         if init_seed is not None:
-            current_state = torch.get_rng_state()
-            torch.manual_seed(init_seed)
+            torch.random.default_generator.manual_seed(init_seed)
 
-        # Custom weight initialisation to match MMW notebook (normal std=0.05)
+        # 'normal' differs from both notebooks of Maliar, Maliar and Winant
+        # (2021): one draws truncated-normal weights with sd 0.01, the other
+        # Glorot-uniform weights and He-uniform biases in its first layer only.
         for m in self.modules():
             if isinstance(m, torch.nn.Linear):
-                torch.nn.init.normal_(m.weight, mean=0.0, std=0.05)
-                if m.bias is not None:
-                    torch.nn.init.zeros_(m.bias)
-
-        if init_seed is not None:
-            torch.set_rng_state(current_state)
+                _INIT_SCHEMES[init_scheme](m)
 
     def _copy_weights_from_network(self, source_network):
         """Copy weights from another network with compatible architecture."""
@@ -583,9 +649,11 @@ class BlockPolicyValueNet(BlockPolicyNet):
     - **Value head**: unconstrained scalar output
 
     Sharing the backbone means one optimizer updates all weights
-    simultaneously, and the value head anchors the control *level* that
-    first-order-condition-only training (e.g. an Euler residual loss)
-    cannot identify.
+    simultaneously. The value head supplies the value function that
+    :class:`~skagent.loss.BellmanEquationLoss` needs. It does not identify the
+    control's level: where no bound binds, the Bellman equation together with
+    its first-order condition has the same exact solutions as the Euler
+    equation.
 
     Parameters
     ----------
@@ -688,7 +756,7 @@ def _validate_train_args(epochs, lr, grad_clip):
 
 def train_block_nn(
     block_policy_nn,
-    inputs: Grid,
+    inputs: Grid | Callable[[], Grid],
     loss_function: Callable,
     epochs: int = 50,
     lr: float = 0.01,
@@ -698,30 +766,34 @@ def train_block_nn(
 ):
     """Train a policy network by minimizing a loss function over a grid.
 
-    This is a generic stochastic-gradient-descent driver, not a solution
-    algorithm in itself. It runs ``epochs`` Adam updates that minimize whatever
-    ``loss_function`` is supplied, evaluated on a single, *fixed* grid of
-    ``inputs``; it is agnostic to where that grid came from or which method the
-    loss encodes (Euler residual, Bellman residual, FOC, or a custom loss).
+    This is a generic stochastic-gradient-descent driver: the loss it minimizes
+    and the loop that calls it, such as
+    :func:`~skagent.algos.maliar.maliar_training_loop`, make up the solution
+    method. It runs ``epochs`` Adam updates that minimize whatever
+    ``loss_function`` is supplied, each evaluated on a grid of ``inputs``; it is
+    agnostic to where that grid came from or which method the loss encodes
+    (Euler residual, Bellman residual, FOC, or a custom loss).
 
-    Because it trains on whatever ``inputs`` it is given, accuracy depends on
-    the caller re-sampling those states across calls: Maliar, Maliar, and Winant
-    (2021) keep the training data "constantly re-sampled," and minimizing on a
-    single fixed grid instead lets the solution over-fit those points while
-    drifting elsewhere. Re-draw ``inputs`` each call (threading the returned
-    optimizer back in to keep Adam's momentum), or use
+    ``inputs`` is either one fixed grid, used at every epoch, or a callable
+    that draws a new grid at every epoch. Maliar, Maliar, and Winant (2021,
+    Algorithm 1) draw new states and shocks at every step, so the training data
+    is "constantly re-sampled"; minimizing on a single fixed grid instead lets
+    the solution over-fit those points while drifting elsewhere. Pass a
+    callable to train that way, or use
     :func:`~skagent.algos.maliar.maliar_training_loop`, which wraps this driver
-    in the full MMW'21 outer loop: it alternates these inner SGD updates with a
-    forward-simulation step that refreshes the training states toward the
-    model's ergodic set.
+    in the full MMW'21 outer loop.
 
     Parameters
     ----------
     block_policy_nn : BlockPolicyNet or BlockPolicyValueNet
         The network to train. Its ``get_core_function`` supplies the
         decision rule(s) the loss is evaluated against.
-    inputs : Grid
-        Input grid containing states and shocks.
+    inputs : Grid or Callable[[], Grid]
+        Input grid containing states and shocks, or a function of no
+        arguments that returns one. The trainer calls the function at the
+        start of every epoch and evaluates that epoch's loss on the returned
+        grid; successive grids may differ in length. Passing a Grid is
+        equivalent to passing a function that always returns it.
     loss_function : Callable
         Loss function ``(decision_function, input_grid) -> loss_tensor``.
     epochs : int, optional
@@ -745,21 +817,37 @@ def train_block_nn(
         the one passed in, or the Adam instance created internally when none
         was supplied; returning it always lets callers warm-start a later
         call by threading it back in.
+
+    Raises
+    ------
+    ValueError
+        If ``epochs`` is not positive, ``lr <= 0``, or ``grad_clip <= 0``.
+    TypeError
+        If ``epochs`` is not an integer, or ``inputs`` is a callable that
+        returns something other than a Grid.
     """
     _validate_train_args(epochs, lr, grad_clip)
 
     if optimizer is None:
         optimizer = torch.optim.Adam(block_policy_nn.parameters(), lr=lr)
 
+    draw_inputs = inputs if callable(inputs) else lambda: inputs
+
     # NaN sentinel (overwritten on the first epoch; epochs >= 1 is validated
     # above). Typing it as float keeps the return contract free of None.
     final_loss = float("nan")
-    # The core function reads the network's current weights on every call, so
-    # one built before the loop serves every epoch.
-    core_function = block_policy_nn.get_core_function(length=inputs.n())
     for epoch in range(epochs):
+        batch = draw_inputs()
+        if not isinstance(batch, Grid):
+            raise TypeError(
+                f"inputs must return a Grid at every epoch, got {type(batch).__name__}"
+            )
+        # The core function reads the network's current weights on every call;
+        # it is rebuilt per epoch because a control with an empty information
+        # set takes its batch length from the grid.
+        core_function = block_policy_nn.get_core_function(length=batch.n())
         optimizer.zero_grad()
-        loss = aggregate_net_loss(inputs, core_function, loss_function)
+        loss = aggregate_net_loss(batch, core_function, loss_function)
         # Check finiteness BEFORE backward/step: a non-finite loss means
         # training diverged; stopping here keeps the last finite weights instead
         # of applying NaN/Inf gradients. final_loss is already synced (free).
