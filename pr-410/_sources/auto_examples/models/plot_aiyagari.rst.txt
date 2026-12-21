@@ -187,7 +187,7 @@ the order they run:
     W = (1 - alpha) * K ** alpha
     z = theta * W + (1 + R) * a
     c = Control(z)
-    u = np.log(c) if CRRA == 1 else c ** (1 - CRRA) / (1 - CRRA)
+    u = log(c) if CRRA == 1 else c ** (1 - CRRA) / (1 - CRRA)
     a = z - c
 
 
@@ -619,7 +619,7 @@ to be solved for.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.629 seconds)
+   **Total running time of the script:** (0 minutes 0.477 seconds)
 
 
 .. _sphx_glr_download_auto_examples_models_plot_aiyagari.py:
