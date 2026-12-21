@@ -6,7 +6,7 @@
 <link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Benchmark Models" href="benchmark_models.html"><link rel="prev" title="Environments Guide" href="environments.html">
 
     <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
-        <title>Constraining an Optimization Problem - scikit-agent 0.2.1.dev82+g897eb56a0</title>
+        <title>Constraining an Optimization Problem - scikit-agent 0.2.1.dev94+g92926f195</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/sphinx_autodoc_typehints.css?v=057ac668" />
@@ -169,7 +169,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">scikit-agent 0.2.1.dev82+g897eb56a0</div></a>
+      <a href="../index.html"><div class="brand">scikit-agent 0.2.1.dev94+g92926f195</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -408,7 +408,7 @@ this residual:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">loss</span> <span class="o">=</span> <span class="n">EulerEquationLoss</span><span class="p">(</span><span class="n">bellman_period</span><span class="p">,</span> <span class="n">constrained</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </pre></div>
 </div>
-<p>The loss reads each control’s declared bounds and forms the complementarity
+<p>The loss takes each control’s declared bounds and forms the complementarity
 residual that matches them:</p>
 <ul class="simple">
 <li><p>upper bound only: <span class="math notranslate nohighlight">\(\operatorname{FB}(f,\; \overline{x} - x)\)</span>;</p></li>
@@ -421,9 +421,20 @@ which reduces to either one-sided residual when the opposite bound is slack;</p>
 <li><p>no bound: a one-sided penalty <span class="math notranslate nohighlight">\(\operatorname{relu}(-f)\)</span> on violations of
 <span class="math notranslate nohighlight">\(f \geq 0\)</span>.</p></li>
 </ul>
-<p>The squared expected residual is estimated in all-in-one fashion as the product
-of the residuals at two independent next-period shock draws, which keeps the
-estimate unbiased.</p>
+<p>The loss is the product of these residuals at two independent next-period shock
+draws, the <a class="reference internal" href="maliar.html"><span class="doc">all-in-one estimate</span></a>. For a bounded control under
+<code class="docutils literal notranslate"><span class="pre">constrained=True</span></code> that estimate is biased. The product estimates
+<span class="math notranslate nohighlight">\((\mathbb{E}[\operatorname{FB}(f, s)])^2\)</span>, where <span class="math notranslate nohighlight">\(s\)</span> is the slack, so the
+trained policy sets <span class="math notranslate nohighlight">\(\mathbb{E}[\operatorname{FB}(f, s)] = 0\)</span>, while the
+optimality condition is <span class="math notranslate nohighlight">\(\operatorname{FB}(\mathbb{E}[f], s) = 0\)</span>. The
+Fischer-Burmeister function is nonlinear in <span class="math notranslate nohighlight">\(f\)</span>, so the two zeros can differ
+when the residual varies across draws (Jensen’s inequality). Away from its kink
+at <span class="math notranslate nohighlight">\(f = s = 0\)</span> the function is close to linear in <span class="math notranslate nohighlight">\(f\)</span>, so the gap between the
+zeros concentrates near the states where the bound starts to bind. Maliar,
+Maliar, and Winant (2021) avoid the bias by learning the Lagrange multiplier as
+a second network output and replacing the expectation inside the function with a
+separate all-in-one term on the multiplier (their equations 28-30). scikit-agent
+does not yet offer a multiplier output.</p>
 </section>
 <section id="using-both-together">
 <h2>Using Both Together<a class="headerlink" href="#using-both-together" title="Link to this heading">¶</a></h2>
@@ -569,7 +580,7 @@ through the policy.</p>
       
     </aside>
   </div>
-</div><script src="../_static/documentation_options.js?v=7a59ddf3"></script>
+</div><script src="../_static/documentation_options.js?v=7d326ab9"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
