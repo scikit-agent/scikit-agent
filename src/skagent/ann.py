@@ -86,6 +86,21 @@ def _apply_output_transform(x, transform):
     raise ValueError(f"Unknown single transform: {transform}")
 
 
+def _columnwise(transforms: dict[int, Callable]) -> Callable:
+    """Apply ``transforms[j]`` to column ``j`` of an ``(n, k)`` input, others as is."""
+
+    def apply(x):
+        return torch.stack(
+            [
+                transforms[j](x[:, j]) if j in transforms else x[:, j]
+                for j in range(x.shape[1])
+            ],
+            dim=1,
+        )
+
+    return apply
+
+
 def _batch_length(*dicts):
     """Number of samples in the first tensor or array found in *dicts*, else 1."""
     for d in dicts:
@@ -161,6 +176,31 @@ class BellmanPeriodMixin:
         self.lower_bound = self.cobj.lower_bound
         self.lower_bound_vec_func, self.lower_bound_param_to_column = self._setup_bound(
             self.lower_bound, "Lower bound"
+        )
+
+    def _setup_input_transform(self, input_transform):
+        """Build from ``input_transform`` the column map the hidden layers apply.
+
+        Each key is the symbol of an information-set column, and the hidden
+        layers read that column through its function. The bounds read the
+        untransformed input, in the units of the constraint.
+        """
+        transforms = dict(input_transform or {})
+        for sym, fn in transforms.items():
+            if sym not in self.iset:
+                raise ValueError(
+                    f"input_transform key '{sym}' is not in the information set "
+                    f"{self.iset} of control '{self.control_sym}'"
+                )
+            if not callable(fn):
+                raise TypeError(
+                    f"input_transform['{sym}'] must be callable, "
+                    f"got {type(fn).__name__}"
+                )
+        self._input_map = (
+            _columnwise({self.iset.index(sym): fn for sym, fn in transforms.items()})
+            if transforms
+            else None
         )
 
     def _init_bellman_period(self, bellman_period, control_sym=None):
@@ -322,6 +362,10 @@ class Net(torch.nn.Module):
         *init_scheme* is not one of the names above.
     """
 
+    # A map applied to the input before the hidden layers. The Block*Net
+    # classes set it from their ``input_transform``; on a bare Net it stays None.
+    _input_map: Optional[Callable] = None
+
     def __init__(
         self,
         n_inputs,
@@ -445,6 +489,8 @@ class Net(torch.nn.Module):
 
     def _hidden(self, x):
         """Run the hidden layers, skipping identity activations."""
+        if self._input_map is not None:
+            x = self._input_map(x)
         for layer, activation in zip(self.layers, self.activations):
             x = layer(x)
             if activation is not None:
@@ -500,9 +546,22 @@ class BlockPolicyNet(BellmanPeriodMixin, Net):
         The symbol for the control variable.
     width : int, optional
         Width of hidden layers. Default is 32.
+    input_transform : dict of str to callable, optional
+        Maps an information-set symbol to an elementwise function, such as
+        ``torch.asinh``, that the hidden layers read in place of the raw value.
+        Use it for an input whose values span orders of magnitude. The bounds
+        still read the raw value. Default None: the hidden layers read every
+        column raw.
     **kwargs
         Additional keyword arguments passed to Net. See Net class
         documentation for all available options including activation, transform, n_layers, init_seed, copy_weights_from, etc.
+
+    Raises
+    ------
+    ValueError
+        If an ``input_transform`` key is not in the control's information set.
+    TypeError
+        If an ``input_transform`` value is not callable.
     """
 
     def __init__(
@@ -511,9 +570,11 @@ class BlockPolicyNet(BellmanPeriodMixin, Net):
         control_sym=None,
         apply_open_bounds=True,
         width=32,
+        input_transform=None,
         **kwargs,
     ):
         self._init_bellman_period(bellman_period, control_sym)
+        self._setup_input_transform(input_transform)
         self.apply_open_bounds = apply_open_bounds
 
         # Vectorize the control's bounds over the information-set columns;
@@ -603,12 +664,31 @@ class BlockValueNet(BellmanPeriodMixin, Net):
         Defaults to the first control.
     width : int, optional
         Width of hidden layers. Default 32.
+    input_transform : dict of str to callable, optional
+        Maps an information-set symbol to an elementwise function that the
+        hidden layers read in place of the raw value; see
+        :class:`BlockPolicyNet`. Default None.
     **kwargs
         Passed to :class:`Net` (activation, n_layers, init_seed, etc.).
+
+    Raises
+    ------
+    ValueError
+        If an ``input_transform`` key is not in the control's information set.
+    TypeError
+        If an ``input_transform`` value is not callable.
     """
 
-    def __init__(self, bellman_period, control_sym=None, width: int = 32, **kwargs):
+    def __init__(
+        self,
+        bellman_period,
+        control_sym=None,
+        width: int = 32,
+        input_transform=None,
+        **kwargs,
+    ):
         self._init_bellman_period(bellman_period, control_sym)
+        self._setup_input_transform(input_transform)
         # Information set in, single unconstrained scalar value out.
         super().__init__(n_inputs=len(self.iset), n_outputs=1, width=width, **kwargs)
 
@@ -665,8 +745,19 @@ class BlockPolicyValueNet(BlockPolicyNet):
         Apply sigmoid/softplus scaling to the policy head. Default True.
     width : int, optional
         Width of hidden layers. Default 32.
+    input_transform : dict of str to callable, optional
+        Maps an information-set symbol to an elementwise function that the
+        shared hidden layers read in place of the raw value; see
+        :class:`BlockPolicyNet`. Default None.
     **kwargs
         Passed to :class:`Net` (activation, n_layers, init_seed, etc.).
+
+    Raises
+    ------
+    ValueError
+        If an ``input_transform`` key is not in the control's information set.
+    TypeError
+        If an ``input_transform`` value is not callable.
     """
 
     def _add_heads(self, width):
