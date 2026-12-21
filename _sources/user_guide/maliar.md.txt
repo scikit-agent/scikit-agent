@@ -168,10 +168,10 @@ the bias that {doc}`constraints` describes.
 ## Running the Training Loop
 
 One call to {py:func}`~skagent.algos.maliar.maliar_training_loop` runs the full
-outer loop. It builds a {py:class}`~skagent.ann.BlockPolicyNet`, alternates a
-batch of stochastic-gradient updates with a forward-simulation step that redraws
-the training states from the model's own ergodic set, and stops once the
-parameters settle or a maximum iteration count is reached.
+outer loop. It builds a {py:class}`~skagent.ann.BlockPolicyNet` and alternates a
+batch of stochastic-gradient updates, each on a new draw of the shocks, with a
+forward-simulation step that moves the training states under the current policy.
+It stops once the parameters settle or a maximum iteration count is reached.
 
 ```python
 import skagent.algos.maliar as maliar
@@ -183,7 +183,6 @@ policy, states = maliar.maliar_training_loop(
     bp,
     euler_loss,
     states_0,
-    calibration,
     shock_copies=2,  # independent draws for the all-in-one operator
     max_iterations=40,
     tolerance=1e-6,
@@ -194,6 +193,39 @@ policy, states = maliar.maliar_training_loop(
 The loop returns the trained policy network and the final panel of training
 states, the latter being where resampling has carried the training distribution
 by the time training stops.
+
+### Drawing States From a Distribution
+
+The forward simulation is one way to choose training states. In the example of
+their Section 4, Maliar, Maliar, and Winant skip it: at every step they draw the
+model's one state uniformly from a fixed interval, 64 values on $[0.1, 4]$, as
+the snippet below does. To train that way, pass a function of no arguments that
+returns a {py:class}`~skagent.grid.Grid` of states where the starting grid would
+go:
+
+```python
+import torch
+from skagent.grid import Grid
+
+
+def draw_states():
+    return Grid.from_dict({"m": 0.1 + 3.9 * torch.rand(64)})
+
+
+policy, states = maliar.maliar_training_loop(
+    bp,
+    euler_loss,
+    draw_states,
+    epochs_per_iteration=1000,
+    max_iterations=50,
+)
+```
+
+The loop calls the function at every epoch and adds new shock draws to the
+states it returns. No forward simulation runs, so `simulation_steps` has no
+effect, and the returned `states` are one more draw from the function.
+{py:func}`~skagent.ann.train_block_nn` accepts such a function as its `inputs`
+too, called at every epoch for a full grid of states and shocks.
 
 ### Setting the Arguments
 

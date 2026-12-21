@@ -3,10 +3,10 @@
   <head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="../../genindex.html"><link rel="search" title="Search" href="../../search.html"><link rel="next" title="Mean-Field Equilibrium: Solving for an Economy’s Capital" href="plot_mean_field_equilibrium.html"><link rel="prev" title="Training a Policy Network Against a Known Solution" href="plot_train_against_known_solution.html">
+<link rel="index" title="Index" href="../../genindex.html"><link rel="search" title="Search" href="../../search.html"><link rel="next" title="Training a Policy Network Against a Known Solution" href="plot_train_against_known_solution.html"><link rel="prev" title="Solving a Block Directly (Non-Recurring)" href="plot_direct_block_solve.html">
 
     <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
-        <title>The Maliar Training Loop on a Model With No Closed-Form Solution - scikit-agent 0.2.1.dev90+gdca1a3a28</title>
+        <title>The Maliar Training Loop on a Model With No Closed-Form Solution - scikit-agent 0.2.1.dev94+g678aca3c2</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../../_static/sphinx_autodoc_typehints.css?v=057ac668" />
@@ -169,7 +169,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../../index.html"><div class="brand">scikit-agent 0.2.1.dev90+gdca1a3a28</div></a>
+      <a href="../../index.html"><div class="brand">scikit-agent 0.2.1.dev94+g678aca3c2</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -215,8 +215,8 @@
 <li class="toctree-l1 current has-children"><a class="reference internal" href="../index.html">Examples</a><input aria-label="Toggle navigation of Examples" checked="" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
 <li class="toctree-l2 current has-children"><a class="reference internal" href="index.html">Algorithms</a><input aria-label="Toggle navigation of Algorithms" checked="" class="toctree-checkbox" id="toctree-checkbox-3" name="toctree-checkbox-3" role="switch" type="checkbox"/><label for="toctree-checkbox-3"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
 <li class="toctree-l3"><a class="reference internal" href="plot_direct_block_solve.html">Solving a Block Directly (Non-Recurring)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="plot_train_against_known_solution.html">Training a Policy Network Against a Known Solution</a></li>
 <li class="toctree-l3 current current-page"><a class="current reference internal" href="#">The Maliar Training Loop on a Model With No Closed-Form Solution</a></li>
+<li class="toctree-l3"><a class="reference internal" href="plot_train_against_known_solution.html">Training a Policy Network Against a Known Solution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="plot_mean_field_equilibrium.html">Mean-Field Equilibrium: Solving for an Economy’s Capital</a></li>
 <li class="toctree-l3"><a class="reference internal" href="plot_sb3_ppo.html">PPO via Stable-Baselines3 on the D-4 Benchmark</a></li>
 </ul>
@@ -329,7 +329,7 @@ upward);</p></li>
 <ol class="arabic simple" start="3">
 <li><p>an <strong>outer loop over the state distribution</strong>. After each block of SGD
 updates it simulates the model forward under the current policy and uses the
-states it lands on as the next training grid. Training therefore concentrates
+simulated states as the next training grid, so training concentrates
 where the agent actually spends time (its ergodic set) rather than on an
 arbitrary fixed grid. <a class="reference internal" href="../../api/algorithms.html#skagent.algos.maliar.maliar_training_loop" title="skagent.algos.maliar.maliar_training_loop"><code class="xref py py-func docutils literal notranslate"><span class="pre">maliar_training_loop()</span></code></a>
 alternates <code class="docutils literal notranslate"><span class="pre">epochs_per_iteration</span></code> inner SGD steps with one such forward
@@ -405,7 +405,6 @@ squaring a single draw.</p>
 </span>    <a class="sphx-glr-backref-module-skagent-bellman sphx-glr-backref-type-py-class sphx-glr-backref-instance reference internal" href="../../api/bellman.html#skagent.bellman.BellmanPeriod" title="skagent.bellman.BellmanPeriod"><span class="n">bp</span></a><span class="p">,</span><span class="w">
 </span>    <a class="sphx-glr-backref-module-skagent-loss sphx-glr-backref-type-py-class sphx-glr-backref-instance reference internal" href="../../api/loss.html#skagent.loss.EulerEquationLoss" title="skagent.loss.EulerEquationLoss"><span class="n">euler_loss_fn</span></a><span class="p">,</span><span class="w">
 </span>    <a class="sphx-glr-backref-module-skagent sphx-glr-backref-type-py-class sphx-glr-backref-instance reference internal" href="../../api/algorithms.html#skagent.grid.Grid" title="skagent.Grid"><span class="n">states_0</span></a><span class="p">,</span><span class="w">
-</span>    <a class="sphx-glr-backref-module-builtins sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="dict"><span class="n">u3_calibration</span></a><span class="p">,</span><span class="w">
 </span>    <span class="n">shock_copies</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span><span class="w">
 </span>    <span class="n">max_iterations</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span><span class="w">
 </span>    <span class="n">tolerance</span><span class="o">=</span><span class="mf">1e-6</span><span class="p">,</span><span class="w">
@@ -444,12 +443,9 @@ slice is deterministic. Then we check the two buffer-stock properties.</p>
 </span><span class="c1"># bounding can approach but never exactly reach m).</span><span class="w">
 </span><a class="sphx-glr-backref-module-builtins sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="bool"><span class="n">respects_constraint</span></a> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><a class="sphx-glr-backref-module-torch sphx-glr-backref-type-py-function reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.all.html#torch.all" title="torch.all"><span class="n">torch</span><span class="o">.</span><span class="n">all</span></a><span class="p">(</span><a class="sphx-glr-backref-module-torch sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="torch.Tensor"><span class="n">c</span></a> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">and</span> <a class="sphx-glr-backref-module-torch sphx-glr-backref-type-py-function reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.all.html#torch.all" title="torch.all"><span class="n">torch</span><span class="o">.</span><span class="n">all</span></a><span class="p">(</span><a class="sphx-glr-backref-module-torch sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="torch.Tensor"><span class="n">c</span></a> <span class="o">&lt;</span><span class="o">=</span> <a class="sphx-glr-backref-module-torch sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="torch.Tensor"><span class="n">m</span></a> <span class="o">+</span> <span class="mf">1e-6</span><span class="p">)</span><span class="p">)</span><span class="w">
 </span><span class="w">
-</span><span class="c1"># Property 2: the average propensity to consume c / m falls as the buffer</span><span class="w">
-</span><span class="c1"># grows. The ratio is robust (no differentiation of the network output) and,</span><span class="w">
-</span><span class="c1"># for a concave policy above the constraint, monotone: near the constraint the</span><span class="w">
-</span><span class="c1"># agent consumes nearly all of its resources, and it consumes a shrinking share</span><span class="w">
-</span><span class="c1"># once a buffer accumulates. Compare the lowest-wealth tenth of the grid to the</span><span class="w">
-</span><span class="c1"># highest.</span><span class="w">
+</span><span class="c1"># Property 2: the average propensity to consume c / m falls as the buffer grows.</span><span class="w">
+</span><span class="c1"># Computing it does not differentiate the network, and for a concave policy above</span><span class="w">
+</span><span class="c1"># the constraint it is monotone. Compare the lowest and highest tenths of the grid.</span><span class="w">
 </span><a class="sphx-glr-backref-module-torch sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="torch.Tensor"><span class="n">apc</span></a> <span class="o">=</span> <a class="sphx-glr-backref-module-torch sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="torch.Tensor"><span class="n">c</span></a> <span class="o">/</span> <a class="sphx-glr-backref-module-torch sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="torch.Tensor"><span class="n">m</span></a><span class="w">
 </span><a class="sphx-glr-backref-module-builtins sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="int"><span class="n">tenth</span></a> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <a class="sphx-glr-backref-module-builtins sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="int"><span class="n">n_test</span></a> <span class="o">/</span><span class="o">/</span> <span class="mi">10</span><span class="p">)</span><span class="w">
 </span><a class="sphx-glr-backref-module-builtins sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="float"><span class="n">apc_low</span></a> <span class="o">=</span> <a class="sphx-glr-backref-module-torch sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.pytorch.org/docs/stable/tensors.html#torch.Tensor" title="torch.Tensor"><span class="n">apc</span></a><span class="p">[</span><span class="p">:</span><a class="sphx-glr-backref-module-builtins sphx-glr-backref-type-py-class sphx-glr-backref-instance reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="int"><span class="n">tenth</span></a><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="p">)</span><span class="o">.</span><span class="n">item</span><span class="p">(</span><span class="p">)</span><span class="w">
@@ -463,8 +459,8 @@ slice is deterministic. Then we check the two buffer-stock properties.</p>
 </span></pre></div></div>
 <div class="sphx-glr-script-out highlight-none notranslate"><div class="highlight"><pre><span></span>Trained over 200 ergodic-set states in the final round.
 Borrowing constraint 0 &lt; c &lt;= m holds on the test grid: True
-APC c/m near the constraint: 0.65
-APC c/m at high wealth:      0.15
+APC c/m near the constraint: 0.66
+APC c/m at high wealth:      0.14
 APC falls as the buffer grows (buffer-stock signature): True
 </pre></div>
 </div>
@@ -501,7 +497,7 @@ wealth grows.</p>
 </span><a class="sphx-glr-backref-module-matplotlib-figure sphx-glr-backref-type-py-method reference external" href="https://matplotlib.org/stable/api/_as_gen/matplotlib.figure.Figure.tight_layout.html#matplotlib.figure.Figure.tight_layout" title="matplotlib.figure.Figure.tight_layout"><span class="n">fig</span><span class="o">.</span><span class="n">tight_layout</span></a><span class="p">(</span><span class="p">)</span><span class="w">
 </span><a class="sphx-glr-backref-module-matplotlib-pyplot sphx-glr-backref-type-py-function reference external" href="https://matplotlib.org/stable/api/_as_gen/matplotlib.pyplot.show.html#matplotlib.pyplot.show" title="matplotlib.pyplot.show"><span class="n">plt</span><span class="o">.</span><span class="n">show</span></a><span class="p">(</span><span class="p">)</span><span class="w">
 </span></pre></div></div>
-<img src="../../_images/sphx_glr_plot_maliar_training_loop_001.png" srcset="../../_images/sphx_glr_plot_maliar_training_loop_001.png" alt="Maliar loop recovers a concave buffer-stock policy (U-3)" class = "sphx-glr-single-img"/><p class="sphx-glr-timing"><strong>Total running time of the script:</strong> (0 minutes 26.580 seconds)</p>
+<img src="../../_images/sphx_glr_plot_maliar_training_loop_001.png" srcset="../../_images/sphx_glr_plot_maliar_training_loop_001.png" alt="Maliar loop recovers a concave buffer-stock policy (U-3)" class = "sphx-glr-single-img"/><p class="sphx-glr-timing"><strong>Total running time of the script:</strong> (0 minutes 30.776 seconds)</p>
 <div class="sphx-glr-footer sphx-glr-footer-example docutils container" id="sphx-glr-download-auto-examples-algorithms-plot-maliar-training-loop-py">
 <div class="sphx-glr-download sphx-glr-download-jupyter docutils container">
 <p><a class="reference download internal" download="" href="../../_downloads/d6108266968c75a0ed3eefb277a05425/plot_maliar_training_loop.ipynb"><code class="xref download docutils literal notranslate"><span class="pre">Download</span> <span class="pre">Jupyter</span> <span class="pre">notebook:</span> <span class="pre">plot_maliar_training_loop.ipynb</span></code></a></p>
@@ -523,23 +519,23 @@ wealth grows.</p>
       <footer>
         
         <div class="related-pages">
-          <a class="next-page" href="plot_mean_field_equilibrium.html">
+          <a class="next-page" href="plot_train_against_known_solution.html">
               <div class="page-info">
                 <div class="context">
                   <span>Next</span>
                 </div>
-                <div class="title">Mean-Field Equilibrium: Solving for an Economy’s Capital</div>
+                <div class="title">Training a Policy Network Against a Known Solution</div>
               </div>
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
             </a>
-          <a class="prev-page" href="plot_train_against_known_solution.html">
+          <a class="prev-page" href="plot_direct_block_solve.html">
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
               <div class="page-info">
                 <div class="context">
                   <span>Previous</span>
                 </div>
                 
-                <div class="title">Training a Policy Network Against a Known Solution</div>
+                <div class="title">Solving a Block Directly (Non-Recurring)</div>
                 
               </div>
             </a>
@@ -601,7 +597,7 @@ wealth grows.</p>
       
     </aside>
   </div>
-</div><script src="../../_static/documentation_options.js?v=97524c3f"></script>
+</div><script src="../../_static/documentation_options.js?v=f7fd687f"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/scripts/furo.js?v=46bd48cc"></script>
