@@ -6,7 +6,7 @@
 <link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Environments Guide" href="environments.html"><link rel="prev" title="Solvers Guide" href="solvers.html">
 
     <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
-        <title>Solving Models with the Maliar Method - scikit-agent 0.2.1.dev94+g78f77a9b6</title>
+        <title>Solving Models with the Maliar Method - scikit-agent 0.2.1.dev99+g6e5c03a62</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/sphinx_autodoc_typehints.css?v=057ac668" />
@@ -169,7 +169,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">scikit-agent 0.2.1.dev94+g78f77a9b6</div></a>
+      <a href="../index.html"><div class="brand">scikit-agent 0.2.1.dev99+g6e5c03a62</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -215,8 +215,8 @@
 <li class="toctree-l1 has-children"><a class="reference internal" href="../auto_examples/index.html">Examples</a><input aria-label="Toggle navigation of Examples" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2 has-children"><a class="reference internal" href="../auto_examples/algorithms/index.html">Algorithms</a><input aria-label="Toggle navigation of Algorithms" class="toctree-checkbox" id="toctree-checkbox-3" name="toctree-checkbox-3" role="switch" type="checkbox"/><label for="toctree-checkbox-3"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../auto_examples/algorithms/plot_direct_block_solve.html">Solving a Block Directly (Non-Recurring)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../auto_examples/algorithms/plot_train_against_known_solution.html">Training a Policy Network Against a Known Solution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../auto_examples/algorithms/plot_maliar_training_loop.html">The Maliar Training Loop on a Model With No Closed-Form Solution</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../auto_examples/algorithms/plot_train_against_known_solution.html">Training a Policy Network Against a Known Solution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../auto_examples/algorithms/plot_mean_field_equilibrium.html">Mean-Field Equilibrium: Solving for an Economy’s Capital</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../auto_examples/algorithms/plot_sb3_ppo.html">PPO via Stable-Baselines3 on the D-4 Benchmark</a></li>
 </ul>
@@ -474,10 +474,10 @@ the bias that <a class="reference internal" href="constraints.html"><span class=
 <section id="running-the-training-loop">
 <h2>Running the Training Loop<a class="headerlink" href="#running-the-training-loop" title="Link to this heading">¶</a></h2>
 <p>One call to <a class="reference internal" href="../api/algorithms.html#skagent.algos.maliar.maliar_training_loop" title="skagent.algos.maliar.maliar_training_loop"><code class="xref py py-func docutils literal notranslate"><span class="pre">maliar_training_loop()</span></code></a> runs the full
-outer loop. It builds a <a class="reference internal" href="../api/algorithms.html#skagent.ann.BlockPolicyNet" title="skagent.ann.BlockPolicyNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">BlockPolicyNet</span></code></a>, alternates a
-batch of stochastic-gradient updates with a forward-simulation step that redraws
-the training states from the model’s own ergodic set, and stops once the
-parameters settle or a maximum iteration count is reached.</p>
+outer loop. It builds a <a class="reference internal" href="../api/algorithms.html#skagent.ann.BlockPolicyNet" title="skagent.ann.BlockPolicyNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">BlockPolicyNet</span></code></a> and alternates a
+batch of stochastic-gradient updates, each on a new draw of the shocks, with a
+forward-simulation step that moves the training states under the current policy.
+It stops once the parameters settle or a maximum iteration count is reached.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">skagent.algos.maliar</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">maliar</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">skagent.loss</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">loss</span>
 
@@ -487,7 +487,6 @@ parameters settle or a maximum iteration count is reached.</p>
     <span class="n">bp</span><span class="p">,</span>
     <span class="n">euler_loss</span><span class="p">,</span>
     <span class="n">states_0</span><span class="p">,</span>
-    <span class="n">calibration</span><span class="p">,</span>
     <span class="n">shock_copies</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>  <span class="c1"># independent draws for the all-in-one operator</span>
     <span class="n">max_iterations</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span>
     <span class="n">tolerance</span><span class="o">=</span><span class="mf">1e-6</span><span class="p">,</span>
@@ -498,6 +497,37 @@ parameters settle or a maximum iteration count is reached.</p>
 <p>The loop returns the trained policy network and the final panel of training
 states, the latter being where resampling has carried the training distribution
 by the time training stops.</p>
+<section id="drawing-states-from-a-distribution">
+<h3>Drawing States From a Distribution<a class="headerlink" href="#drawing-states-from-a-distribution" title="Link to this heading">¶</a></h3>
+<p>The forward simulation is one way to choose training states. In the example of
+their Section 4, Maliar, Maliar, and Winant skip it: at every step they draw the
+model’s one state uniformly from a fixed interval, 64 values on <span class="math notranslate nohighlight">\([0.1, 4]\)</span>, as
+the snippet below does. To train that way, pass a function of no arguments that
+returns a <a class="reference internal" href="../api/algorithms.html#skagent.grid.Grid" title="skagent.grid.Grid"><code class="xref py py-class docutils literal notranslate"><span class="pre">Grid</span></code></a> of states where the starting grid would
+go:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">skagent.grid</span><span class="w"> </span><span class="kn">import</span> <span class="n">Grid</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">draw_states</span><span class="p">():</span>
+    <span class="k">return</span> <span class="n">Grid</span><span class="o">.</span><span class="n">from_dict</span><span class="p">({</span><span class="s2">"m"</span><span class="p">:</span> <span class="mf">0.1</span> <span class="o">+</span> <span class="mf">3.9</span> <span class="o">*</span> <span class="n">torch</span><span class="o">.</span><span class="n">rand</span><span class="p">(</span><span class="mi">64</span><span class="p">)})</span>
+
+
+<span class="n">policy</span><span class="p">,</span> <span class="n">states</span> <span class="o">=</span> <span class="n">maliar</span><span class="o">.</span><span class="n">maliar_training_loop</span><span class="p">(</span>
+    <span class="n">bp</span><span class="p">,</span>
+    <span class="n">euler_loss</span><span class="p">,</span>
+    <span class="n">draw_states</span><span class="p">,</span>
+    <span class="n">epochs_per_iteration</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span>
+    <span class="n">max_iterations</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>The loop calls the function at every epoch and adds new shock draws to the
+states it returns. No forward simulation runs, so <code class="docutils literal notranslate"><span class="pre">simulation_steps</span></code> has no
+effect, and the returned <code class="docutils literal notranslate"><span class="pre">states</span></code> are one more draw from the function.
+<a class="reference internal" href="../api/algorithms.html#skagent.ann.train_block_nn" title="skagent.ann.train_block_nn"><code class="xref py py-func docutils literal notranslate"><span class="pre">train_block_nn()</span></code></a> accepts such a function as its <code class="docutils literal notranslate"><span class="pre">inputs</span></code>
+too, called at every epoch for a full grid of states and shocks.</p>
+</section>
 <section id="setting-the-arguments">
 <h3>Setting the Arguments<a class="headerlink" href="#setting-the-arguments" title="Link to this heading">¶</a></h3>
 <p>One of these arguments is fixed by the method and the rest are genuinely tuned,
@@ -548,9 +578,7 @@ place of the raw value; the control’s bounds still read the raw value.</p>
 <span class="kn">from</span><span class="w"> </span><span class="nn">skagent.ann</span><span class="w"> </span><span class="kn">import</span> <span class="n">BlockPolicyNet</span>
 
 <span class="n">net</span> <span class="o">=</span> <span class="n">BlockPolicyNet</span><span class="p">(</span><span class="n">bp</span><span class="p">,</span> <span class="n">width</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span> <span class="n">input_transform</span><span class="o">=</span><span class="p">{</span><span class="s2">"m"</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">asinh</span><span class="p">})</span>
-<span class="n">policy</span><span class="p">,</span> <span class="n">states</span> <span class="o">=</span> <span class="n">maliar</span><span class="o">.</span><span class="n">maliar_training_loop</span><span class="p">(</span>
-    <span class="n">bp</span><span class="p">,</span> <span class="n">euler_loss</span><span class="p">,</span> <span class="n">states_0</span><span class="p">,</span> <span class="n">calibration</span><span class="p">,</span> <span class="n">policy_net</span><span class="o">=</span><span class="n">net</span>
-<span class="p">)</span>
+<span class="n">policy</span><span class="p">,</span> <span class="n">states</span> <span class="o">=</span> <span class="n">maliar</span><span class="o">.</span><span class="n">maliar_training_loop</span><span class="p">(</span><span class="n">bp</span><span class="p">,</span> <span class="n">euler_loss</span><span class="p">,</span> <span class="n">states_0</span><span class="p">,</span> <span class="n">policy_net</span><span class="o">=</span><span class="n">net</span><span class="p">)</span>
 </pre></div>
 </div>
 </section>
@@ -653,6 +681,7 @@ percent.</p></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#running-the-training-loop">Running the Training Loop</a><ul>
+<li><a class="reference internal" href="#drawing-states-from-a-distribution">Drawing States From a Distribution</a></li>
 <li><a class="reference internal" href="#setting-the-arguments">Setting the Arguments</a></li>
 </ul>
 </li>
@@ -669,7 +698,7 @@ percent.</p></li>
       
     </aside>
   </div>
-</div><script src="../_static/documentation_options.js?v=83179680"></script>
+</div><script src="../_static/documentation_options.js?v=fd9fe8c6"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
