@@ -282,9 +282,7 @@ import torch
 from skagent.ann import BlockPolicyNet
 
 net = BlockPolicyNet(bp, width=32, input_transform={"m": torch.asinh})
-policy, states = maliar.maliar_training_loop(
-    bp, euler_loss, states_0, calibration, policy_net=net
-)
+policy, states = maliar.maliar_training_loop(bp, euler_loss, states_0, policy_net=net)
 ```
 
 ## Constrained Controls
