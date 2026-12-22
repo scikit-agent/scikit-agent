@@ -99,6 +99,12 @@ and this project adheres to
 
 ### Fixed
 
+- `BellmanPeriod`'s gradients, and so `estimate_euler_residual`,
+  `estimate_bellman_foc_residual` and the losses built on them, refuse a
+  derivative that runs through an equation reducing over an entity class, such
+  as `K = a.mean()`. Taken per sample, it returned the sum of every instance's
+  effect on the aggregate, which is no solution concept. The Euler residual now
+  differentiates only through the arrival states its control reaches.
 - `skagent.models.aiyagari` and `skagent.models.krusell_smith` evaluate on torch
   tensors that require grad. Their `np.exp` and `np.log` raised there, so
   Krusell-Smith's Euler residual could not be computed, nor Aiyagari's under log
