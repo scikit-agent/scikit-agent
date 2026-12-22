@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping
 import numpy as np
 import torch
 
+from skagent.block import is_synthesized
 from skagent.ground import GroundedBlock
 from skagent.rule import extract_dependencies
 from skagent.utils import any_nan, compute_gradients_for_tensors, tracked
@@ -55,8 +56,6 @@ def _populations(block: Block) -> dict[str, tuple[frozenset[str], list[str]]]:
     :func:`~skagent.solver.project_nash`, whose join places the entity axis
     after the sample axis.
     """
-    from skagent.block import is_synthesized
-
     if any(is_synthesized(eq) for eq in block.get_dynamics().values()):
         return {}
     reducers: dict[str, list[str]] = {}
@@ -159,6 +158,10 @@ class BellmanPeriod(GroundedBlock):
             else frozenset()
         )
         self._axis_free_shocks = self._axis_free & self.block.get_shocks().keys()
+        # The last value of each symbol outside the class found not to vary.
+        # Reading whether a tensor varies synchronizes with its device, so a
+        # value is checked once, not again on each call it is passed to.
+        self._uniform: dict[str, Any] = {}
 
     def draw_shocks(self, n: int) -> dict[str, Any]:
         """Draw *n* realizations of each of this period's shocks.
@@ -224,7 +227,10 @@ class BellmanPeriod(GroundedBlock):
                 f"{wrong}."
             )
         outside = self._axis_free & (self.arrival_states | self._axis_free_shocks)
-        varying = sorted(s for s in outside & vals.keys() if _varies(vals[s]))
+        unchecked = [
+            s for s in outside & vals.keys() if vals[s] is not self._uniform.get(s)
+        ]
+        varying = sorted(s for s in unchecked if _varies(vals[s]))
         if varying:
             raise ValueError(
                 f"{reducers} reduce over the entity class {name!r}, so a batch "
@@ -232,6 +238,7 @@ class BellmanPeriod(GroundedBlock):
                 f"has one value for the whole batch. These vary along it: "
                 f"{varying}."
             )
+        self._uniform.update((s, vals[s]) for s in unchecked)
 
     def with_calibration(self, values: Mapping[str, Any]) -> BellmanPeriod:
         """A copy of this period with *values* merged over its calibration.
