@@ -6,7 +6,7 @@
 <link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Models" href="models.html"><link rel="prev" title="Blocks" href="blocks.html">
 
     <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
-        <title>Bellman Periods - scikit-agent 0.2.1.dev104+g4fb127cec</title>
+        <title>Bellman Periods - scikit-agent 0.2.1.dev110+g915084813</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/sphinx_autodoc_typehints.css?v=057ac668" />
@@ -169,7 +169,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">scikit-agent 0.2.1.dev104+g4fb127cec</div></a>
+      <a href="../index.html"><div class="brand">scikit-agent 0.2.1.dev110+g915084813</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -417,6 +417,15 @@ discounted.</p>
 </dd></dl>
 
 <p class="rubric">Notes</p>
+<p>On a block with an equation that reduces over an entity class, as
+<code class="docutils literal notranslate"><span class="pre">K</span> <span class="pre">=</span> <span class="pre">a.mean()</span></code> does, the batch is one population of that class: each
+value of a symbol of the class has one entry per instance, and the class’s
+size is read from the calibration under the class’s name. An arrival state
+or shock outside the class, such as an aggregate productivity shock, has
+one value for the whole batch, and <a class="reference internal" href="#skagent.bellman.BellmanPeriod.draw_shocks" title="skagent.bellman.BellmanPeriod.draw_shocks"><code class="xref py py-meth docutils literal notranslate"><span class="pre">draw_shocks()</span></code></a> draws such a shock
+once. A block built by
+<a class="reference internal" href="algorithms.html#skagent.solver.project_nash" title="skagent.solver.project_nash"><code class="xref py py-func docutils literal notranslate"><span class="pre">project_nash()</span></code></a> is not read this way, since its join
+places the entity axis after the sample axis.</p>
 <p>Future versions may introduce an abstract base class to support different
 block types beyond DBlock/RBlock.</p>
 <dl class="py method">
@@ -512,6 +521,26 @@ the callable’s responsibility.</p>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
 <dd class="field-even"><p>Control variable values computed from decision rules.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">dict</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Any</span></code></a>]</span></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="skagent.bellman.BellmanPeriod.draw_shocks">
+<span class="sig-name descname"><span class="pre">draw_shocks</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">n</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#skagent.bellman.BellmanPeriod.draw_shocks" title="Link to this definition">¶</a></dt>
+<dd><p>Draw <em>n</em> realizations of each of this period’s shocks.</p>
+<p>On a block whose batch is one population of an entity class, a shock
+outside the class is drawn once and repeated along the batch, so that
+every instance sees the same draw.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>n</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">int</span></code></a></span>) – Number of realizations per shock.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>A mapping from shock symbol to its draws.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">dict</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Any</span></code></a>]</span></p>
@@ -1121,6 +1150,7 @@ computation and the constraint slack computation.</p></li>
 <li><a class="reference internal" href="#skagent.bellman.BellmanPeriod.compute_pre_state"><code class="docutils literal notranslate"><span class="pre">BellmanPeriod.compute_pre_state()</span></code></a></li>
 <li><a class="reference internal" href="#skagent.bellman.BellmanPeriod.compute_value"><code class="docutils literal notranslate"><span class="pre">BellmanPeriod.compute_value()</span></code></a></li>
 <li><a class="reference internal" href="#skagent.bellman.BellmanPeriod.decision_function"><code class="docutils literal notranslate"><span class="pre">BellmanPeriod.decision_function()</span></code></a></li>
+<li><a class="reference internal" href="#skagent.bellman.BellmanPeriod.draw_shocks"><code class="docutils literal notranslate"><span class="pre">BellmanPeriod.draw_shocks()</span></code></a></li>
 <li><a class="reference internal" href="#skagent.bellman.BellmanPeriod.get_arrival_states"><code class="docutils literal notranslate"><span class="pre">BellmanPeriod.get_arrival_states()</span></code></a></li>
 <li><a class="reference internal" href="#skagent.bellman.BellmanPeriod.get_controls"><code class="docutils literal notranslate"><span class="pre">BellmanPeriod.get_controls()</span></code></a></li>
 <li><a class="reference internal" href="#skagent.bellman.BellmanPeriod.get_reward_syms"><code class="docutils literal notranslate"><span class="pre">BellmanPeriod.get_reward_syms()</span></code></a></li>
@@ -1152,7 +1182,7 @@ computation and the constraint slack computation.</p></li>
       
     </aside>
   </div>
-</div><script src="../_static/documentation_options.js?v=48ddc5ee"></script>
+</div><script src="../_static/documentation_options.js?v=af59a1f9"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/scripts/furo.js?v=46bd48cc"></script>
