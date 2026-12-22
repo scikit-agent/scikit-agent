@@ -39,12 +39,46 @@ from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping
 import numpy as np
 import torch
 
+from skagent.block import is_synthesized
 from skagent.ground import GroundedBlock
 from skagent.rule import extract_dependencies
 from skagent.utils import any_nan, compute_gradients_for_tensors, tracked
 
 if TYPE_CHECKING:
     from skagent.block import Block
+
+
+def _populations(block: Block) -> dict[str, tuple[frozenset[str], list[str]]]:
+    """The entity classes a batch must be one population of.
+
+    Maps each class that an equation reduces over to the class's symbols and
+    the equations that reduce over it. Empty for a block built by
+    :func:`~skagent.solver.project_nash`, whose join places the entity axis
+    after the sample axis.
+    """
+    if any(is_synthesized(eq) for eq in block.get_dynamics().values()):
+        return {}
+    reducers: dict[str, list[str]] = {}
+    for sym, entries in block.crossings().items():
+        for _, reduced, _ in entries:
+            for name in reduced:
+                reducers.setdefault(name, []).append(sym)
+    signatures = block.signatures()
+    return {
+        name: (
+            frozenset(s for s, sig in signatures.items() if name in sig),
+            sorted(set(syms)),
+        )
+        for name, syms in reducers.items()
+    }
+
+
+def _varies(value: Any) -> bool:
+    """Whether an array or tensor holds more than one distinct value."""
+    if np.ndim(value) == 0:
+        return False
+    flat = value.reshape(-1) if torch.is_tensor(value) else np.asarray(value).ravel()
+    return bool((flat != flat[0]).any())
 
 
 class BellmanPeriod(GroundedBlock):
@@ -88,6 +122,16 @@ class BellmanPeriod(GroundedBlock):
 
     Notes
     -----
+    On a block with an equation that reduces over an entity class, as
+    ``K = a.mean()`` does, the batch is one population of that class: each
+    value of a symbol of the class has one entry per instance, and the class's
+    size is read from the calibration under the class's name. An arrival state
+    or shock outside the class, such as an aggregate productivity shock, has
+    one value for the whole batch, and :meth:`draw_shocks` draws such a shock
+    once. A block built by
+    :func:`~skagent.solver.project_nash` is not read this way, since its join
+    places the entity axis after the sample axis.
+
     Future versions may introduce an abstract base class to support different
     block types beyond DBlock/RBlock.
     """
@@ -111,6 +155,96 @@ class BellmanPeriod(GroundedBlock):
             tuple[frozenset[str], str | None],
             tuple[dict[str, bool], dict[str, frozenset[str]]],
         ] = {}
+        self._populations = _populations(self.block)
+        # On one population, a symbol outside every class has one value for the
+        # whole batch.
+        self._axis_free = (
+            frozenset(s for s, sig in self.block.signatures().items() if not sig)
+            if self._populations
+            else frozenset()
+        )
+        self._axis_free_shocks = self._axis_free & self.block.get_shocks().keys()
+        # The last value of each symbol outside the class found not to vary.
+        # Reading whether a tensor varies synchronizes with its device, so a
+        # value is checked once, not again on each call it is passed to.
+        self._uniform: dict[str, Any] = {}
+
+    def draw_shocks(self, n: int) -> dict[str, Any]:
+        """Draw *n* realizations of each of this period's shocks.
+
+        On a block whose batch is one population of an entity class, a shock
+        outside the class is drawn once and repeated along the batch, so that
+        every instance sees the same draw.
+
+        Parameters
+        ----------
+        n : int
+            Number of realizations per shock.
+
+        Returns
+        -------
+        dict[str, Any]
+            A mapping from shock symbol to its draws.
+        """
+        draws = super().draw_shocks(n)
+        for sym in self._axis_free_shocks:
+            v = draws[sym]
+            if np.ndim(v) > 0:
+                draws[sym] = np.full(n, np.asarray(v).reshape(-1)[0])
+        return draws
+
+    def _require_one_population(self, vals: Mapping[str, Any]) -> None:
+        """Refuse values that are not one population of the class reduced over.
+
+        Raises
+        ------
+        ValueError
+            If the block reduces over more than one entity class, if the values
+            give no integer size for the class, if a symbol of the class has
+            a value whose shape is not one entry per instance, or if an arrival
+            state or shock outside the class varies along the batch.
+        """
+        if not self._populations:
+            return
+        if len(self._populations) > 1:
+            raise ValueError(
+                f"this block reduces over the entity classes "
+                f"{sorted(self._populations)}, and a batch here is one population "
+                f"of one class"
+            )
+        ((name, (symbols, reducers)),) = self._populations.items()
+        size = vals.get(name)
+        if isinstance(size, bool) or not isinstance(size, (int, np.integer)):
+            raise ValueError(
+                f"{reducers} reduce over the entity class {name!r}, so a batch "
+                f"here is one population of it, and the calibration gives no "
+                f"integer size for it under {name!r} (got {size!r})"
+            )
+        wrong = {
+            sym: tuple(np.shape(vals[sym]))
+            for sym in sorted(symbols & vals.keys())
+            if np.ndim(vals[sym]) > 0 and tuple(np.shape(vals[sym])) != (size,)
+        }
+        if wrong:
+            raise ValueError(
+                f"{reducers} reduce over the entity class {name!r}, so a batch "
+                f"here is one population of its {size} instances, and each value "
+                f"of a symbol of the class has shape ({size},). These do not: "
+                f"{wrong}."
+            )
+        outside = self._axis_free & (self.arrival_states | self._axis_free_shocks)
+        unchecked = [
+            s for s in outside & vals.keys() if vals[s] is not self._uniform.get(s)
+        ]
+        varying = sorted(s for s in unchecked if _varies(vals[s]))
+        if varying:
+            raise ValueError(
+                f"{reducers} reduce over the entity class {name!r}, so a batch "
+                f"here is one population of it, and a symbol outside the class "
+                f"has one value for the whole batch. These vary along it: "
+                f"{varying}."
+            )
+        self._uniform.update((s, vals[s]) for s in unchecked)
 
     def with_calibration(self, values: Mapping[str, Any]) -> BellmanPeriod:
         """A copy of this period with *values* merged over its calibration.
@@ -196,10 +330,15 @@ class BellmanPeriod(GroundedBlock):
         paths = "; ".join(
             f"{t!r} depends on {v!r} through {crossed}" for t, v, crossed in found
         )
+        axis = (
+            ", the batch axis on this block"
+            if set(classes) <= self._populations.keys()
+            else ""
+        )
         raise ValueError(
-            f"{paths}, which reduce over the entity class {classes}. Taken per "
-            f"sample, such a derivative is the sum of every instance's effect on "
-            f"the aggregate rather than any one instance's, so it is refused."
+            f"{paths}, which reduce over the entity class {classes}{axis}. Taken "
+            f"per sample, such a derivative is the sum of every instance's effect "
+            f"on the aggregate rather than any one instance's, so it is refused."
         )
 
     def _arrival_states_reached(self, control_sym: str) -> list[str]:
@@ -289,6 +428,7 @@ class BellmanPeriod(GroundedBlock):
         iset = self.block.dynamics[control_sym].iset
         shocks, _, params = self._resolve_inputs(shocks, None, parameters)
         vals = params | states | shocks
+        self._require_one_population(vals)
 
         if all(isym in vals for isym in iset):
             return {isym: vals[isym] for isym in iset}
@@ -455,6 +595,7 @@ class BellmanPeriod(GroundedBlock):
         )
 
         vals = parameters | states | shocks
+        self._require_one_population(vals)
         post = self.block.transition(vals, decision_rules)
         return {sym: post[sym] for sym in decision_rules}
 
@@ -539,6 +680,7 @@ class BellmanPeriod(GroundedBlock):
         )
 
         vals = parameters | states | shocks | controls
+        self._require_one_population(vals)
         post = self.block.transition(vals, decision_rules, fix=list(controls.keys()))
         return post
 

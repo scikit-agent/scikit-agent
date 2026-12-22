@@ -1152,7 +1152,10 @@ class TestDerivativesThroughAnAggregate:
 
     def test_the_euler_residual_refuses_the_return_through_capital(self):
         period, states, shocks = self.aiyagari()
-        with pytest.raises(ValueError, match=r"'z' depends on 'a' through \['K'\]"):
+        with pytest.raises(
+            ValueError,
+            match=r"'z' depends on 'a' through \['K'\].*\['household'\], the batch axis",
+        ):
             bellman.estimate_euler_residual(
                 period, {"c": lambda z: 0.8 * z}, states, shocks, period.calibration
             )
@@ -1228,3 +1231,88 @@ class TestDerivativesThroughAnAggregate:
             period.grad_pre_state_function(
                 tracked, wrt=tracked, shocks={"eps": shocks["eps_0"]}
             )
+
+
+class TestTheBatchIsOnePopulation:
+    """On a block that averages over a class, the batch is that class's instances."""
+
+    def period(self, **calibration):
+        from skagent.models import aiyagari
+
+        return bellman.BellmanPeriod(aiyagari.aiyagari_block, "DiscFac", calibration)
+
+    def calibration(self):
+        from skagent.models import aiyagari
+
+        return aiyagari.aiyagari_calibration(size=16)
+
+    @pytest.mark.parametrize(
+        "shape", [(8,), (2, 16)], ids=["fewer-households", "two-economies"]
+    )
+    def test_a_batch_that_is_not_one_population_is_refused(self, shape):
+        period = self.period(**self.calibration())
+        states = {"a": torch.full(shape, 5.0, dtype=torch.float64)}
+        theta = torch.ones(shape, dtype=torch.float64)
+
+        with pytest.raises(ValueError, match=r"its 16 instances.*'a'"):
+            period.post_function(
+                states, {"c": 0.5 * states["a"]}, shocks={"theta": theta}
+            )
+
+    def test_a_class_without_a_size_is_refused(self):
+        calibration = self.calibration()
+        del calibration["household"]
+        period = self.period(**calibration)
+        states = {"a": torch.full((16,), 5.0, dtype=torch.float64)}
+
+        with pytest.raises(
+            ValueError, match="no integer size for it under 'household'"
+        ):
+            period.compute_pre_state(
+                "c", states, shocks={"theta": torch.ones(16, dtype=torch.float64)}
+            )
+
+    def krusell_smith(self):
+        from skagent.models import krusell_smith
+
+        return bellman.BellmanPeriod(
+            krusell_smith.krusell_smith_block,
+            "DiscFac",
+            krusell_smith.paper_calibration(size=6),
+        )
+
+    def test_an_aggregate_shock_is_drawn_once_for_the_population(self):
+        from skagent.algos import maliar
+
+        period = self.krusell_smith()
+
+        def save_a_third(states, shocks, parameters):
+            w = period.compute_pre_state(
+                "c", states, shocks=shocks, parameters=parameters
+            )["w"]
+            return {"c": 0.7 * w}
+
+        states = {
+            "a": torch.full((6,), 3.0, dtype=torch.float64),
+            "y": torch.zeros(6, dtype=torch.float64),
+            "Z": torch.zeros(6, dtype=torch.float64),
+        }
+        final = maliar.simulate_forward(
+            states, period, save_a_third, period.calibration, 3
+        )
+
+        assert final["Z"].unique().numel() == 1
+        assert final["Z"][0] != 0
+        assert final["y"].unique().numel() == 6
+
+    def test_an_aggregate_state_that_varies_along_the_batch_is_refused(self):
+        period = self.krusell_smith()
+        states = {
+            "a": torch.full((6,), 3.0, dtype=torch.float64),
+            "y": torch.zeros(6, dtype=torch.float64),
+            "Z": torch.tensor([0.0, 0.0, 0.0, 0.01, 0.01, 0.01], dtype=torch.float64),
+        }
+        shocks = period.draw_shocks(6)
+
+        with pytest.raises(ValueError, match=r"These vary along it: \['Z'\]"):
+            period.compute_pre_state("c", states, shocks=shocks)
