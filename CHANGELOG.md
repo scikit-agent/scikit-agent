@@ -102,7 +102,6 @@ and this project adheres to
   class, such as aggregate productivity, is now drawn once for the batch rather
   than once per instance, and an arrival state outside it that varies along the
   batch is refused.
-
 - `BellmanPeriod`'s gradients, and so `estimate_euler_residual`,
   `estimate_bellman_foc_residual` and the losses built on them, refuse a
   derivative that runs through an equation reducing over an entity class, such
@@ -115,7 +114,6 @@ and this project adheres to
   utility.
 - A `Net` built with `init_seed` leaves the global RNG as it found it. Before,
   `torch.nn.Linear`'s own draws at construction advanced it.
-
 - `estimate_euler_residual`, and so `EulerEquationLoss`, differentiates each
   control's residual against its deciding agent's payoff. Before, every control
   used the sum of all rewards, or the given `agent`'s, even another agent's

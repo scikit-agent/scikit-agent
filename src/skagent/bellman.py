@@ -149,6 +149,12 @@ class BellmanPeriod(GroundedBlock):
         super().__init__(block, calibration, rng=rng)
         self.discount_variable = discount_variable
         self.arrival_states = self.block.get_arrival_states(calibration)
+        # Results of _walk, which reads only the block, so a copy made by
+        # with_calibration or with_rng shares them.
+        self._walks: dict[
+            tuple[frozenset[str], str | None],
+            tuple[dict[str, bool], dict[str, frozenset[str]]],
+        ] = {}
         self._populations = _populations(self.block)
         # On one population, a symbol outside every class has one value for the
         # whole batch.
@@ -263,9 +269,8 @@ class BellmanPeriod(GroundedBlock):
         reducing over an entity class that the dependence passes through.
         """
         key = (frozenset(variables), until)
-        walks = self.__dict__.setdefault("_walks", {})
-        if key in walks:
-            return walks[key]
+        if key in self._walks:
+            return self._walks[key]
         crossings = self.block.crossings()
         controls = self.block.get_controls()
         reaches = dict.fromkeys(key[0], True)
@@ -281,8 +286,8 @@ class BellmanPeriod(GroundedBlock):
             if any(reaches.get(arg, False) for arg, _, _ in crossings.get(sym, ())):
                 via |= {sym}
             through[sym] = via
-        walks[key] = (reaches, through)
-        return walks[key]
+        self._walks[key] = (reaches, through)
+        return self._walks[key]
 
     def _require_per_sample(
         self,
