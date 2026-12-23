@@ -107,6 +107,10 @@ and this project adheres to
   class, such as aggregate productivity, is now drawn once for the batch rather
   than once per instance, and an arrival state outside it that varies along the
   batch is refused.
+- `BlockPolicyNet`, `BlockPolicyValueNet` and `BlockValueNet` accept an
+  information set that mixes per-instance values with an aggregate, as
+  Krusell-Smith's `(w, y, K, Z)` does. Before, they raised on the aggregate's
+  single value.
 - `BellmanPeriod`'s gradients, and so `estimate_euler_residual`,
   `estimate_bellman_foc_residual` and the losses built on them, refuse a
   derivative that runs through an equation reducing over an entity class, such
