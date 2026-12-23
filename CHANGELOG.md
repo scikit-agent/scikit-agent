@@ -10,6 +10,11 @@ and this project adheres to
 
 ### Added
 
+- `BellmanPeriod.under("mean-field")` returns the period in which each instance
+  of an entity class takes the class's aggregates as given. The Euler, Bellman
+  and reward losses then compute the price-taking equilibrium of a population
+  block, such as Aiyagari's or Krusell-Smith's, where the residual losses
+  otherwise raise.
 - `skagent.models.krusell_smith`, the first-moment variant of the Krusell-Smith
   economy in Maliar, Maliar and Winant's formulation, as productivity, income,
   market and household blocks, with calibrations from their paper and their

@@ -294,6 +294,34 @@ Fischer-Burmeister residual. The {doc}`constraints` page covers the mechanics,
 and how the loss-side condition composes with feasibility built into the
 network's output layer.
 
+## Populations and Their Aggregates
+
+A batch of states is usually a set of independent samples. On a block with an
+equation that reduces over an entity class, as
+{py:data}`~skagent.models.aiyagari.aiyagari_block` computes capital as the mean
+of the households' assets, the batch is instead one population. Each household's
+saving then moves the capital stock that sets every household's prices, and the
+model does not say whether a household takes that into account. That is a
+solution concept, which you choose with
+{py:meth}`~skagent.bellman.BellmanPeriod.under`:
+
+```python
+bp = BellmanPeriod(aiyagari_block, "DiscFac", calibration)
+bp = bp.under("mean-field")
+euler_loss = EulerEquationLoss(bp, constrained=True)
+```
+
+Under `"mean-field"` every household takes the aggregates, and so the prices, as
+given. This is the competitive equilibrium that Maliar, Maliar and Winant solve
+for in the Krusell-Smith model. The period computes the same values as before,
+with capital still the mean of the households' assets, and only its derivatives
+change.
+
+Without a concept, {py:class}`~skagent.loss.EulerEquationLoss` raises on such a
+block, as does {py:class}`~skagent.loss.BellmanEquationLoss` when it includes
+the first-order condition. The reward losses do not raise: they maximize the
+population's total reward, which is the planner's choice.
+
 ## Worked Examples
 
 Two runnable examples in the gallery carry these pieces end to end:
