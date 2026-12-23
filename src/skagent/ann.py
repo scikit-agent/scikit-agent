@@ -155,11 +155,19 @@ class BellmanPeriodMixin:
     def _stack_information(self, information, length):
         """Stack information-set columns into an ``(n, k)`` input on *device*.
 
+        A column holding one value, such as an aggregate that every instance
+        observes, is repeated along the others.
+
         An empty information set gives an ``(length, 0)`` input, so *length*
         is required then.
         """
         if len(information) > 0:
-            return torch.stack(information).T.to(device)
+            n = max(torch.numel(column) for column in information)
+            columns = [
+                column.reshape(1).expand(n) if column.numel() == 1 else column
+                for column in information
+            ]
+            return torch.stack(columns).T.to(device)
         if length is None:
             raise ValueError(
                 "Must pass a tensor length for an empty information set "

@@ -5,6 +5,8 @@ import pytest
 import torch
 
 import skagent.models.krusell_smith as ks
+from skagent.ann import BlockPolicyNet
+from skagent.bellman import BellmanPeriod
 from skagent.models.aiyagari import savings_rate_for
 from skagent.simulation.monte_carlo import Simulator
 
@@ -113,3 +115,28 @@ class TestTheTorchPath:
         assert got["u"].detach().numpy() == pytest.approx(expected["u"])
         gradients = torch.autograd.grad(got["u"].sum(), list(tracked.values()))
         assert all(torch.isfinite(g).all() for g in gradients)
+
+    def test_a_policy_network_gives_every_household_the_same_aggregate(self):
+        n = 8
+        period = BellmanPeriod(
+            ks.krusell_smith_block, "DiscFac", ks.paper_calibration(size=n)
+        )
+        net = BlockPolicyNet(period, width=8, init_seed=0)
+        device = next(net.parameters()).device
+        states = {
+            "a": torch.linspace(3, 8, n, device=device),
+            "y": torch.linspace(-0.2, 0.2, n, device=device),
+            "Z": torch.full((n,), 0.01, device=device),
+        }
+        shocks = {s: torch.zeros(n, device=device) for s in ("eps_y", "eps_Z")}
+
+        got = net.decision_function(states, shocks, period.calibration)["c"]
+
+        observed = period.compute_pre_state("c", states, shocks=shocks)
+        assert observed["K"].numel() == 1
+        rows = torch.stack(
+            [observed["w"], observed["y"], observed["K"].repeat(n), observed["Z"]],
+            dim=1,
+        )
+        assert got.shape == (n,)
+        torch.testing.assert_close(got, net(rows).flatten())
