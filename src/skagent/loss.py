@@ -179,6 +179,9 @@ class StaticRewardLoss(CustomLoss):
     instances, and its gradient runs through every aggregate of them. The loss
     then maximizes the instances' total reward under one shared rule, which is
     the planner's choice, even when the reward has a single owner.
+    Built on :meth:`BellmanPeriod.under("mean-field")
+    <skagent.bellman.BellmanPeriod.under>`, it has each instance take the
+    aggregates as given instead.
     """
 
     def __init__(self, bellman_period, *, agent=None, other_dr=None):
@@ -210,6 +213,9 @@ class EstimatedDiscountedLifetimeRewardLoss:
     instances, and its gradient runs through every aggregate of them. The loss
     then maximizes the instances' total reward under one shared rule, which is
     the planner's choice, even when the reward has a single owner.
+    Built on :meth:`BellmanPeriod.under("mean-field")
+    <skagent.bellman.BellmanPeriod.under>`, it has each instance take the
+    aggregates as given instead.
     """
 
     def __init__(self, bellman_period, *, big_t, agent=None):

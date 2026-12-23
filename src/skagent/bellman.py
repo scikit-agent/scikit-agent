@@ -34,15 +34,17 @@ control symbol; ``vf`` by agent name).
 
 from __future__ import annotations
 
+import functools
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping
 
 import numpy as np
 import torch
 
-from skagent.block import is_synthesized
+from skagent.block import Control, RBlock, is_synthesized
 from skagent.ground import GroundedBlock
-from skagent.rule import extract_dependencies
-from skagent.utils import any_nan, compute_gradients_for_tensors, tracked
+from skagent.rule import Rule, extract_dependencies
+from skagent.utils import any_nan, compute_gradients_for_tensors, param_names, tracked
 
 if TYPE_CHECKING:
     from skagent.block import Block
@@ -79,6 +81,42 @@ def _varies(value: Any) -> bool:
         return False
     flat = value.reshape(-1) if torch.is_tensor(value) else np.asarray(value).ravel()
     return bool((flat != flat[0]).any())
+
+
+def _holding(equation: Callable | Rule, held: Iterable[str]) -> Callable:
+    """*equation* with its arguments named in *held* constant to any derivative.
+
+    The value is unchanged. The names are kept on the result's ``held``
+    attribute, which :meth:`BellmanPeriod._walk` reads.
+    """
+    if isinstance(equation, Rule):
+        equation = equation.update_func()
+    names = param_names(equation)
+    held = frozenset(held)
+
+    @functools.wraps(equation)
+    def holding(*args):
+        return equation(
+            *(
+                v.detach() if name in held and torch.is_tensor(v) else v
+                for name, v in zip(names, args)
+            )
+        )
+
+    holding.held = held
+    return holding
+
+
+def _with_equations(block: Block, equations: Mapping[str, Callable]) -> Block:
+    """A copy of *block* with the equations of some of its symbols replaced."""
+    if isinstance(block, RBlock):
+        return replace(
+            block, blocks=[_with_equations(b, equations) for b in block.blocks]
+        )
+    return replace(
+        block,
+        dynamics={s: equations.get(s, eq) for s, eq in block.dynamics.items()},
+    )
 
 
 class BellmanPeriod(GroundedBlock):
@@ -258,6 +296,67 @@ class BellmanPeriod(GroundedBlock):
         other.arrival_states = other.block.get_arrival_states(other.calibration)
         return other
 
+    def under(self, concept: str) -> BellmanPeriod:
+        """This period with its derivatives taken under a solution concept.
+
+        On a block with an equation that reduces over an entity class, as
+        ``K = a.mean()`` does, how much of the aggregate an instance takes
+        itself to move is not in the model. It is the solution concept, and it
+        decides what a method that differentiates the period computes. The
+        returned period has the same values as this one and differs only in its
+        derivatives.
+
+        Under ``"mean-field"`` each instance takes the aggregates as given, as
+        a price-taking household does, so no derivative passes through an
+        equation that reduces over the class. This is the concept of
+        :func:`~skagent.solver.project_mean_field`, applied to the whole
+        population rather than to one instance's problem.
+
+        Parameters
+        ----------
+        concept : {"mean-field"}
+            The solution concept.
+
+        Returns
+        -------
+        BellmanPeriod
+            A new period with this one's calibration and generator.
+
+        Raises
+        ------
+        ValueError
+            If *concept* is not a known concept, if the block's batch is not a
+            population that one of its equations reduces over, or if a decision
+            reduces over the class, which is a choice rather than an aggregate
+            to take as given.
+        """
+        if concept != "mean-field":
+            raise ValueError(f"concept must be 'mean-field', got {concept!r}")
+        if not self._populations:
+            raise ValueError(
+                "this block has no population to take an aggregate of: either no "
+                "equation reduces over an entity class, or project_nash built it "
+                "and has already settled the concept"
+            )
+        dynamics = self.block.get_dynamics()
+        crossings = self.block.crossings()
+        decisions = sorted(s for s in crossings if isinstance(dynamics[s], Control))
+        if decisions:
+            raise ValueError(
+                f"{decisions} reduce over the class in a decision, which is a "
+                f"choice rather than an aggregate an instance takes as given"
+            )
+        equations = {
+            sym: _holding(dynamics[sym], (arg for arg, _, _ in entries))
+            for sym, entries in crossings.items()
+        }
+        return BellmanPeriod(
+            _with_equations(self.block, equations),
+            self.discount_variable,
+            self.calibration,
+            rng=self.rng,
+        )
+
     def _walk(
         self, variables: Iterable[str], until: str | None = None
     ) -> tuple[dict[str, bool], dict[str, frozenset[str]]]:
@@ -266,7 +365,8 @@ class BellmanPeriod(GroundedBlock):
         Follows the period's equations in order, holding a control among
         *variables* at its given value and stopping before *until*. Returns,
         for each symbol, whether it depends on *variables*, and the equations
-        reducing over an entity class that the dependence passes through.
+        reducing over an entity class that the dependence passes through. An
+        argument that :meth:`under` holds constant carries no dependence.
         """
         key = (frozenset(variables), until)
         if key in self._walks:
@@ -280,10 +380,12 @@ class BellmanPeriod(GroundedBlock):
                 break
             if sym in key[0] and sym in controls:
                 continue
-            args = extract_dependencies(rule)
+            held = getattr(rule, "held", frozenset())
+            args = [arg for arg in extract_dependencies(rule) if arg not in held]
             reaches[sym] = any(reaches.get(arg, False) for arg in args)
             via = frozenset().union(*(through.get(arg, frozenset()) for arg in args))
-            if any(reaches.get(arg, False) for arg, _, _ in crossings.get(sym, ())):
+            crossed = {arg for arg, _, _ in crossings.get(sym, ())}
+            if any(reaches.get(arg, False) for arg in crossed.intersection(args)):
                 via |= {sym}
             through[sym] = via
         self._walks[key] = (reaches, through)
@@ -338,7 +440,9 @@ class BellmanPeriod(GroundedBlock):
         raise ValueError(
             f"{paths}, which reduce over the entity class {classes}{axis}. Taken "
             f"per sample, such a derivative is the sum of every instance's effect "
-            f"on the aggregate rather than any one instance's, so it is refused."
+            f"on the aggregate rather than any one instance's, so it is refused. "
+            f"BellmanPeriod.under('mean-field') gives the period in which each "
+            f"instance takes the aggregate as given."
         )
 
     def _arrival_states_reached(self, control_sym: str) -> list[str]:
